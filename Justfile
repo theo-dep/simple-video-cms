@@ -33,4 +33,27 @@ format:
 	@find . -type d -name build -prune -iname '*.h' -o -iname '*.cpp' | xargs clang-format -i --verbose
 
 launch-browser:
-	@brave-browser --app=http://0.0.0.0:8080
+	@brave-browser --app=http://localhost:8080
+
+configure-tests:
+	@cmake --preset vcpkg -B build/vcpkg-tests -DBUILD_TESTS=ON
+
+build-tests: configure-tests
+	@cmake --build build/vcpkg-tests --config Debug --target back_tests common_tests
+
+# usage: just test-back 'server::login*' (Catch2 test spec, optional)
+test-back *args: build-tests
+	@./build/vcpkg-tests/Debug/back_tests {{args}}
+
+test-common *args: build-tests
+	@./build/vcpkg-tests/Debug/common_tests {{args}}
+
+# usage: just test-front login (file name filter, optional)
+test-front *args:
+	@npx vitest run {{args}}
+
+check-back: test-back test-common
+
+check-front: test-front eslint
+
+check: check-front check-back

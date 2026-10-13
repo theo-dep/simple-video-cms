@@ -1,0 +1,58 @@
+# AGENTS.md — .gitlab-ci
+
+GitLab CI pipeline of the project. Entry point: `/.gitlab-ci.yml` (stages, global variables, includes); jobs live in this
+directory, one file per concern. Pipelines run on a self-hosted GitLab (`gitlab.devau.co`) with tagged runners.
+
+**The pipeline cannot be run locally.** Run the local equivalent of the jobs you touch (table below) and tell the user
+what must be checked in the next pipeline.
+
+## Files
+
+| File                      | Content                                                                                                                                  |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `common.yml`              | Shared templates: runner tags (`.dev-tags`), rules (`.merge-rules`, `.deploy-rules`, `.tag-rules`), vcpkg + npm install (`.install-job`) |
+| `.pre.yml`                | `build ci image`: builds `container/ci.containerfile` (clang 22, clang-tidy, gcovr, mono) as `$CONTAINER_CI_IMAGE`                       |
+| `build.yml`               | `debug build` (tests + coverage, artifacts reused by `back test`), `release build` (`dist/` + front bundle)                              |
+| `docker.yml`              | `.docker-job` (docker-in-docker, registry login), `docker build` of `container/Containerfile` from `dist/`                               |
+| `test.yml`                | `back test` (Catch2 JUnit + gcovr coverage), `front test` (Vitest JUnit + v8 coverage)                                                   |
+| `lint.yml`                | `back lint` (clang-tidy through the `lint` preset), `front lint` (ESLint)                                                                |
+| `deploy.yml`              | review app per MR, release image tagging, pre-production (default branch), production (manual, on tag)                                   |
+| `vcpkg-asset-provider.sh` | vcpkg asset cache in the GitLab generic package registry (download once, then reuse)                                                     |
+
+## When jobs run
+
+- Merge request pipelines (`.merge-rules`): CI image, builds, docker build, tests, lints, review app.
+- Default branch (`.deploy-rules`): CI image, release build, docker build, release image, deploy pre-production.
+- Tags (`.tag-rules`, manual): deploy production.
+- vcpkg binaries are cached in the project NuGet registry (`VCPKG_BINARY_SOURCES`), sources through the asset script:
+  a cold cache makes builds very long, it is not a failure.
+
+## Local equivalents
+
+| CI job                      | Local command                                     |
+| --------------------------- | ------------------------------------------------- |
+| `debug build` + `back test` | `just check-back`                                 |
+| `front test`                | `just test-front`                                 |
+| `front lint`                | `just eslint`                                     |
+| `back lint`                 | `just cpplint` (slow)                             |
+| `release build`             | `just build-back && just build-front`             |
+| YAML format                 | `npx prettier --check .gitlab-ci.yml .gitlab-ci/` |
+
+## Rules
+
+- Reuse the templates of `common.yml` (`extends`, `!reference`) instead of duplicating rules, tags or install steps.
+- Keep the job commands in sync with the `Justfile` and `CMakePresets.json`: a renamed target or preset must be changed in both.
+- `back test` runs the binaries from the `debug build` artifacts (`build/vcpkg/Debug/`): keep `needs`, `BUILD_TARGETS`
+  and artifact `paths` consistent when adding a test binary.
+- The CI image tag (`ci:clang-22` in `/.gitlab-ci.yml`) names the toolchain: change it together with the compiler version
+  in `container/ci.containerfile` and `CMakePresets.json`.
+- Never write secrets in these files: tokens come from GitLab variables (`CI_JOB_TOKEN`, `CI_REGISTRY_PASSWORD`, ...).
+
+## Do not (without asking)
+
+- Modify `deploy.yml` jobs `deploy preprod`, `deploy production` or `docker release image`: they act on real servers and
+  the deployment configuration repository.
+- Change rules so that a deploy job runs automatically, or remove `when: manual` from production.
+- Change runner tags, the docker-in-docker version or the vcpkg cache variables.
+
+See `docs/deployment.md` for the container and the environments.
