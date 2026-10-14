@@ -7,8 +7,8 @@ namespace httplib
     struct Response;
 }
 
-class Database;
 class Session;
+class Database;
 
 namespace server
 {

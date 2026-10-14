@@ -7,11 +7,13 @@ It is **not** the login session (`back/session.*`, cookie): both are checked on 
 
 ## Key files
 
-- `back/videosession.h`, `back/videosession.cpp`: `VideoSession` class (state, rules, expiry).
+- `back/videosession.h`, `back/videosession.cpp`: the `VideoSession` class (state, rules, expiry), with an
+  injectable clock for the tests.
 - `back/modules/video_user.cpp`: routes `add/start/reset/clear-video-session` and `video_segment`; one `VideoSession` instance is
-  created in `server::start()` and shared by all requests.
+  created in `server::start()` and shared by all requests; the handlers take the concrete `VideoSession`.
 - `front/component/Video.js`: player side of the protocol. `front/sw.js`: session re-attachment and offline download.
-- Tests: `back/tests/test_videosession.cpp` (rules, with an injected clock), `back/tests/test_video_user.cpp` (routes).
+- Tests: `back/tests/test_videosession.cpp` (rules, with an injected clock), `back/tests/test_video_user.cpp`
+  (routes, against the real `VideoSession`).
 
 ## State
 

@@ -1,8 +1,7 @@
 #include "database.h"
 
-#include "filesystem.h"
-#include "logging.h"
-#include "stringutils.h"
+#include <logging.h>
+#include <stringutils.h>
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wuninitialized"
@@ -196,8 +195,9 @@ inline void database::restore_backup(StorageType& storage, const std::tuple<std:
         backup);
 }
 
-Database::Database(std::filesystem::path path)
+Database::Database(std::filesystem::path path, const IFileStore& files)
     : _path{ std::move(path) }
+    , _files{ files }
 {
 }
 
@@ -353,7 +353,7 @@ int Database::video_size(int video_id) const
     const std::optional video_size{
         storage.get_optional<Video>(video_id)
             .transform([&](const Video& video) -> int {
-                return filesystem::file_size(video_path(video.id));
+                return _files.file_size(video_path(video.id));
             })
             .or_else([&] -> std::optional<int> {
                 logging::error{ R"(Fail to fetch video size "{}")", video_id };
@@ -374,7 +374,7 @@ std::string Database::video(int video_id, std::size_t offset, std::size_t length
     const std::optional video{
         storage.get_optional<Video>(video_id)
             .transform([&](const Video& video) -> std::string {
-                return filesystem::read_file(video_path(video.id), offset, length);
+                return _files.read_file(video_path(video.id), offset, length);
             })
             .or_else([&] -> std::optional<std::string> {
                 logging::error{ R"(Fail to fetch video content "{}")", video_id };
@@ -393,7 +393,7 @@ std::string Database::video_playlist(int video_id) const
             .transform([&](const Video& video) -> std::string {
                 const std::filesystem::path path{ hls_video_path(video.id) };
                 const std::filesystem::path playlist_path{ path / (hls_video_name(video_id) + ".m3u8") };
-                return filesystem::read_file(playlist_path);
+                return _files.read_file(playlist_path);
             })
             .or_else([&] -> std::optional<std::string> {
                 logging::error{ R"(Fail to fetch video playlist "{}")", video_id };
@@ -412,7 +412,7 @@ std::string Database::video_segment(int video_id, const std::string& segment) co
             .transform([&](const Video& video) -> std::string {
                 const std::filesystem::path path{ hls_video_path(video.id) };
                 const std::filesystem::path segment_path{ path / segment };
-                return filesystem::read_file(segment_path);
+                return _files.read_file(segment_path);
             })
             .or_else([&] -> std::optional<std::string> {
                 logging::error{ R"(Fail to fetch video segment "{}": "{}")", video_id, segment };
@@ -429,7 +429,7 @@ std::string Database::thumbnail(int video_id) const
     const std::optional thumbnail{
         storage.get_optional<Video>(video_id)
             .transform([&](const Video& video) -> std::string {
-                return filesystem::read_file(thumbnail_path(video.id));
+                return _files.read_file(thumbnail_path(video.id));
             })
             .or_else([&] -> std::optional<std::string> {
                 logging::error{ R"(Fail to fetch video thumbnail "{}")", video_id };
@@ -930,7 +930,7 @@ std::vector<Video> Database::unique_user_video_list(int user_id) const
 
 std::optional<int> Database::add_video(const std::string& title, const std::optional<std::string>& date, const std::optional<int>& location_id, const std::string& video_content) const
 {
-    if (!filesystem::create(video_path())) {
+    if (!_files.create(video_path())) {
         return std::nullopt;
     }
 
@@ -944,18 +944,18 @@ std::optional<int> Database::add_video(const std::string& title, const std::opti
     database::StorageType storage{ database::storage(_path) };
     video.id = storage.insert(video);
 
-    if (!filesystem::create(hls_video_path(video.id))) {
+    if (!_files.create(hls_video_path(video.id))) {
         return std::nullopt;
     }
 
-    filesystem::write_file(video_path(video.id), video_content);
+    _files.write_file(video_path(video.id), video_content);
 
     return video.id;
 }
 
 std::optional<int> Database::add_video_thumbnail(int video_id, const std::string& thumbnail_content) const
 {
-    if (!filesystem::create(thumbnail_path())) {
+    if (!_files.create(thumbnail_path())) {
         return std::nullopt;
     }
 
@@ -964,7 +964,7 @@ std::optional<int> Database::add_video_thumbnail(int video_id, const std::string
     const std::optional id{
         storage.get_optional<Video>(video_id)
             .transform([&](const Video& video) -> int {
-                filesystem::write_file(thumbnail_path(video.id), thumbnail_content);
+                _files.write_file(thumbnail_path(video.id), thumbnail_content);
                 return video.id;
             })
     };
@@ -1066,15 +1066,15 @@ bool Database::delete_video(int video_id) const
         storage.get_optional<Video>(video_id)
             .and_then([&](const Video& video) -> std::optional<Video> {
                 // remove video file
-                return filesystem::remove(video_path(video.id)) ? std::optional(video) : std::nullopt;
+                return _files.remove(video_path(video.id)) ? std::optional(video) : std::nullopt;
             })
             .and_then([&](const Video& video) -> std::optional<Video> {
                 // remove video directory
-                return ::filesystem::remove_directory(hls_video_path(video.id)) ? std::optional(video) : std::nullopt;
+                return _files.remove_directory(hls_video_path(video.id)) ? std::optional(video) : std::nullopt;
             })
             .and_then([&](const Video& video) -> std::optional<Video> {
                 // remove thumbnail file
-                return filesystem::remove(thumbnail_path(video.id)) ? std::optional(video) : std::nullopt;
+                return _files.remove(thumbnail_path(video.id)) ? std::optional(video) : std::nullopt;
             })
             .transform([&](const Video& video) -> bool {
                 storage.remove<Video>(video.id);

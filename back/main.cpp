@@ -1,7 +1,7 @@
 #include "server.h"
 
-#include "filesystem.h"
-#include "logging.h"
+#include <filesystem.h>
+#include <logging.h>
 
 int main(int argc, const char** argv)
 {

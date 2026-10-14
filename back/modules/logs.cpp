@@ -1,7 +1,8 @@
 #include "logs.h"
-#include "logging.h"
 
-#include "servercommon.h"
+#include <logging.h>
+
+#include <servercommon.h>
 
 #include <httplib.h>
 #include <nlohmann/json.hpp>

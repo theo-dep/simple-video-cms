@@ -1,5 +1,7 @@
-#include "server_test.hpp"
+#include "admin_api_env.h"
+#include "request_builders.h"
 
+#include <database.h>
 #include <serverutil.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -80,48 +82,47 @@ TEST_CASE("server::session_id_from_req")
 
 TEST_CASE("server::authenticated_user")
 {
-    st::TestEnv env;
-    Session session;
-    const st::TestUser user{ st::add_user(env, "alice", "alice-password") };
+    st::AdminApiEnv env;
+    Session& session{ env.session() };
 
     SECTION("returns the user id of a valid session")
     {
         httplib::Request req;
-        st::authenticate(req, session, user.id);
-        REQUIRE(server::authenticated_user(req, session) == user.id);
+        st::authenticate(req, session, env.user.id);
+        REQUIRE(server::authenticated_user(req, session) == env.user.id);
     }
 
     SECTION("returns an invalid user id without session")
     {
         httplib::Request req;
+        st::set_cookie(req, "unknown");
         REQUIRE(server::authenticated_user(req, session) == Session::invalid_user_id());
     }
 }
 
 TEST_CASE("server::authenticated_admin")
 {
-    st::TestEnv env;
-    Session session;
-    const st::TestUser admin{ st::add_admin(env, "boss", "boss-password") };
-    const st::TestUser user{ st::add_user(env, "alice", "alice-password") };
+    st::AdminApiEnv env;
+    Session& session{ env.session() };
+    const Database& db{ env.db() };
 
     SECTION("returns the user id for an admin session")
     {
         httplib::Request req;
-        st::authenticate(req, session, admin.id);
-        REQUIRE(server::authenticated_admin(req, session, env.db()) == admin.id);
+        st::authenticate(req, session, env.admin.id);
+        REQUIRE(server::authenticated_admin(req, session, db) == env.admin.id);
     }
 
     SECTION("returns an invalid user id for a non admin session")
     {
         httplib::Request req;
-        st::authenticate(req, session, user.id);
-        REQUIRE(server::authenticated_admin(req, session, env.db()) == Session::invalid_user_id());
+        st::authenticate(req, session, env.user.id);
+        REQUIRE(server::authenticated_admin(req, session, db) == Session::invalid_user_id());
     }
 
     SECTION("returns an invalid user id without session")
     {
         httplib::Request req;
-        REQUIRE(server::authenticated_admin(req, session, env.db()) == Session::invalid_user_id());
+        REQUIRE(server::authenticated_admin(req, session, db) == Session::invalid_user_id());
     }
 }

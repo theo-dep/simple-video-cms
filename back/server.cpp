@@ -1,10 +1,7 @@
 #include "server.h"
 
-#include "crypto.h"
 #include "database.h"
 #include "env.h"
-#include "filesystem.h"
-#include "logging.h"
 #include "modules/admin/admins.h"
 #include "modules/admin/authors.h"
 #include "modules/admin/groups.h"
@@ -18,8 +15,12 @@
 #include "modules/logs.h"
 #include "modules/video_user.h"
 #include "session.h"
-#include "stringutils.h"
 #include "videosession.h"
+
+#include <crypto.h>
+#include <filesystem.h>
+#include <logging.h>
+#include <stringutils.h>
 
 #include <httplib.h>
 
@@ -36,7 +37,8 @@ namespace server
 int server::start()
 {
     const std::filesystem::path database_file{ filesystem::data_path() / "video.db" };
-    const Database db(database_file);
+    static const FileStore file_store;
+    const Database db(database_file, file_store);
     if (!db.create_tables()) {
         logging::error{ "Fail to create database tables" };
         return EXIT_FAILURE;
@@ -100,6 +102,8 @@ int server::start()
     const std::filesystem::path bundle_dir{ std::filesystem::current_path() };
 #endif
 
+    const FrontBundle front_bundle{ bundle_dir };
+
 #ifdef _DEBUG
     const std::filesystem::path sw_path{ build_dir / "sw.js" };
 #else
@@ -110,7 +114,7 @@ int server::start()
     set_exception_handler(server);
 
     // Assemble the module routes
-    front_routes(server, bundle_dir, sw_path, db);
+    front_routes(server, front_bundle, sw_path, db);
     logs_routes(server, front_logger);
     auth_routes(server, session, db);
     video_user_routes(server, session, db, video_session);

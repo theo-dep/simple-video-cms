@@ -1,8 +1,65 @@
 #include <session.h>
 
+#include <stringutils.h>
+
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
+#include <string>
 #include <thread>
+#include <tuple>
+#include <vector>
+
+TEST_CASE("Session::init_from_map")
+{
+    // a session created one hour ago is still valid; a hardcoded date would expire with time
+    const std::string recent{ su::time_point_to_string(std::chrono::system_clock::now() - std::chrono::hours(1)) };
+
+    SECTION("restores the sessions of the serialization")
+    {
+        Session session;
+        session.init_from_map({ { "deadbeefcafe1234", 42, recent, "2592000" } });
+
+        REQUIRE(session.user_from_session("deadbeefcafe1234") == 42);
+
+        // a restored session is usable like a fresh one
+        const std::string cookie{ session.insert_session_id_to_cookie("deadbeefcafe1234") };
+        REQUIRE(Session::extract_session_id_from_cookie(cookie) == "deadbeefcafe1234");
+    }
+
+    SECTION("cleans the expired sessions at init")
+    {
+        Session session;
+        session.init_from_map({ { "deadbeefcafe1234", 42, "2020-01-01T00:00:00Z", "1" } });
+
+        REQUIRE(session.user_from_session("deadbeefcafe1234") == Session::invalid_user_id());
+    }
+
+    SECTION("cleans the sessions with an invalid creation date")
+    {
+        // an unparseable date falls back to an expired session, cleaned later
+        Session session;
+        session.init_from_map({ { "deadbeefcafe1234", 42, "not-a-date", "1" } });
+
+        std::ignore = session.create_session(100); // trigger cleanup of expired sessions
+
+        REQUIRE(session.user_from_session("deadbeefcafe1234") == Session::invalid_user_id());
+    }
+
+    SECTION("calls the remove function of the expired sessions")
+    {
+        Session session;
+        std::vector<std::string> removed;
+        session.add_remove_function([&removed](const std::string& session_id) { removed.push_back(session_id); });
+
+        session.init_from_map({ { "expired-session", 42, "2020-01-01T00:00:00Z", "1" },
+                                { "deadbeefcafe1234", 43, recent, "2592000" } });
+
+        REQUIRE(removed.size() == 1);
+        REQUIRE(removed.at(0) == "expired-session");
+        REQUIRE(session.user_from_session("deadbeefcafe1234") == 43);
+    }
+}
 
 TEST_CASE("Session::create_session")
 {
@@ -27,7 +84,7 @@ TEST_CASE("Session::create_session")
         std::this_thread::sleep_for(10ms);
 
         const auto user_id = 100;
-        session.create_session(user_id); // trigger cleanup of expired sessions
+        std::ignore = session.create_session(user_id); // trigger cleanup of expired sessions
 
         REQUIRE(session.user_from_session(session_id) == Session::invalid_user_id());
     }
@@ -52,6 +109,25 @@ TEST_CASE("Session::insert_session_id_to_cookie")
         Session session;
 
         REQUIRE(session.insert_session_id_to_cookie("missing-session").empty());
+    }
+
+    SECTION("calls the insert function with the serialized session")
+    {
+        Session session;
+        std::vector<std::tuple<std::string, int, std::string, std::string>> inserted;
+        session.add_insert_function([&inserted](const std::string& session_id, int user_id, const std::string& creation,
+                                                const std::string& max_age) {
+            inserted.emplace_back(session_id, user_id, creation, max_age);
+        });
+
+        const std::string session_id{ session.create_session(7, std::chrono::seconds{ 3600 }) };
+        std::ignore = session.insert_session_id_to_cookie(session_id);
+
+        REQUIRE(inserted.size() == 1);
+        REQUIRE(std::get<0>(inserted.at(0)) == session_id);
+        REQUIRE(std::get<1>(inserted.at(0)) == 7);
+        REQUIRE(su::string_to_time_point(std::get<2>(inserted.at(0))).has_value());
+        REQUIRE(std::get<3>(inserted.at(0)) == "3600");
     }
 }
 
@@ -78,5 +154,20 @@ TEST_CASE("Session::remove_session_reset_cookie")
 
         REQUIRE(session.user_from_session(session_id) == Session::invalid_user_id());
         REQUIRE(reset_cookie.find("Max-Age=0") != std::string::npos);
+    }
+
+    SECTION("calls the remove function with the removed session")
+    {
+        Session session;
+        std::vector<std::string> removed;
+        session.add_remove_function([&removed](const std::string& session_id) { removed.push_back(session_id); });
+        const std::string session_id{ session.create_session(12) };
+        // like the login flow: the cookie insertion sets the creation date
+        std::ignore = session.insert_session_id_to_cookie(session_id);
+
+        std::ignore = session.remove_session_reset_cookie(session_id);
+
+        REQUIRE(removed.size() == 1);
+        REQUIRE(removed.at(0) == session_id);
     }
 }

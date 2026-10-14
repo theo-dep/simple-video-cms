@@ -1,6 +1,12 @@
-#include "server_test.hpp"
+#include "database_seeding.h"
+#include "front_bundle.h"
+#include "memory_env.h"
+#include "request_builders.h"
+#include "temp_dir.h"
 
+#include <database.h>
 #include <env.h>
+#include <filesystem.h>
 #include <modules/front.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -24,16 +30,16 @@ TEST_CASE("server::is_bot")
 
 TEST_CASE("server::serve_index")
 {
-    const std::filesystem::path& bundle{ st::bundle_dir() };
+    st::TestBundle bundle;
 
     SECTION("replaces the env placeholder for normal users")
     {
         httplib::Request req;
         httplib::Response res;
-        server::serve_index(req, res, bundle, { .title = "t", .description = "d", .image = "/i.png", .url = "/u" });
+        server::serve_index(req, res, bundle.bundle(), { .title = "t", .description = "d", .image = "/i.png", .url = "/u" });
 
-        REQUIRE(res.body.find("__ENV_PLACEHOLDER__") == std::string::npos);
-        REQUIRE(res.body.find(env::website_name) != std::string::npos);
+        REQUIRE_FALSE(res.body.contains("__ENV_PLACEHOLDER__"));
+        REQUIRE(res.body.contains(env::website_name));
         REQUIRE(res.get_header_value("Cache-Control") == "no-cache");
         REQUIRE(res.get_header_value("Content-Type") == "text/html");
     }
@@ -44,34 +50,35 @@ TEST_CASE("server::serve_index")
         st::set_header(req, "User-Agent", "Twitterbot/1.0");
         st::set_header(req, "Host", "video.example.com");
         httplib::Response res;
-        server::serve_index(req, res, bundle, { .title = "My Title", .description = "My Desc", .image = "/api/thumbnail/1", .url = "/video/1" });
+        server::serve_index(req, res, bundle.bundle(), { .title = "My Title", .description = "My Desc", .image = "/api/thumbnail/1", .url = "/video/1" });
 
-        REQUIRE(res.body.find("og:title") != std::string::npos);
-        REQUIRE(res.body.find("My Title") != std::string::npos);
-        REQUIRE(res.body.find("og:description") != std::string::npos);
+        REQUIRE(res.body.contains("og:title"));
+        REQUIRE(res.body.contains("My Title"));
+        REQUIRE(res.body.contains("og:description"));
 #ifdef _DEBUG
         const std::string base_url{ "http://video.example.com" };
 #else
         const std::string base_url{ "https://video.example.com" };
 #endif
-        REQUIRE(res.body.find(base_url + "/api/thumbnail/1") != std::string::npos);
-        REQUIRE(res.body.find(base_url + "/video/1") != std::string::npos);
+        REQUIRE(res.body.contains(base_url + "/api/thumbnail/1"));
+        REQUIRE(res.body.contains(base_url + "/video/1"));
         REQUIRE(res.get_header_value("Cache-Control") == "no-cache");
     }
 }
 
 TEST_CASE("server::video")
 {
-    st::TestEnv env;
-    const int video_id{ st::add_video(env, "Kata 2026") };
-    const std::filesystem::path& bundle{ st::bundle_dir() };
+    st::TestBundle bundle;
+    st::MemoryEnv env;
+    const Database& db{ env.db() };
+    const int video_id{ st::add_video(db, "Kata 2026") };
 
     SECTION("returns 404 for an unknown video")
     {
         httplib::Request req;
         st::set_path_param(req, "id", "999");
         httplib::Response res;
-        server::video(req, res, bundle, env.db());
+        server::video(req, res, bundle.bundle(), db);
 
         REQUIRE(res.status == httplib::StatusCode::NotFound_404);
         REQUIRE(res.body == "Unknown video");
@@ -84,12 +91,12 @@ TEST_CASE("server::video")
         st::set_header(req, "User-Agent", "Discordbot/2.0");
         st::set_header(req, "Host", "video.example.com");
         httplib::Response res;
-        server::video(req, res, bundle, env.db());
+        server::video(req, res, bundle.bundle(), db);
 
-        REQUIRE(res.body.find("og:title") != std::string::npos);
-        REQUIRE(res.body.find("Kata 2026") != std::string::npos);
-        REQUIRE(res.body.find("Watch Kata 2026 video") != std::string::npos);
-        REQUIRE(res.body.find("/api/thumbnail/" + std::to_string(video_id)) != std::string::npos);
+        REQUIRE(res.body.contains("og:title"));
+        REQUIRE(res.body.contains("Kata 2026"));
+        REQUIRE(res.body.contains("Watch Kata 2026 video"));
+        REQUIRE(res.body.contains("/api/thumbnail/" + std::to_string(video_id)));
     }
 
     SECTION("serves the index to normal users")
@@ -97,23 +104,23 @@ TEST_CASE("server::video")
         httplib::Request req;
         st::set_path_param(req, "id", std::to_string(video_id));
         httplib::Response res;
-        server::video(req, res, bundle, env.db());
+        server::video(req, res, bundle.bundle(), db);
 
-        REQUIRE(res.body.find("__ENV_PLACEHOLDER__") == std::string::npos);
-        REQUIRE(res.body.find(env::website_name) != std::string::npos);
+        REQUIRE_FALSE(res.body.contains("__ENV_PLACEHOLDER__"));
+        REQUIRE(res.body.contains(env::website_name));
     }
 }
 
 TEST_CASE("server::static_file")
 {
-    const std::filesystem::path& bundle{ st::bundle_dir() };
+    st::TestBundle bundle;
 
     SECTION("serves hashed bundle files as immutable")
     {
         httplib::Request req;
         req.path = "/main-abcdefgh.js";
         httplib::Response res;
-        server::static_file(req, res, bundle);
+        server::static_file(req, res, bundle.bundle());
 
         REQUIRE(res.status == -1);
         REQUIRE(res.get_header_value("Cache-Control") == "public, max-age=31536000, immutable");
@@ -124,7 +131,7 @@ TEST_CASE("server::static_file")
         httplib::Request req;
         req.path = "/app.css";
         httplib::Response res;
-        server::static_file(req, res, bundle);
+        server::static_file(req, res, bundle.bundle());
 
         REQUIRE(res.status == -1);
         REQUIRE(res.get_header_value("Cache-Control").empty());
@@ -135,9 +142,31 @@ TEST_CASE("server::static_file")
         httplib::Request req;
         req.path = "/missing.js";
         httplib::Response res;
-        server::static_file(req, res, bundle);
+        server::static_file(req, res, bundle.bundle());
 
         REQUIRE(res.status == httplib::StatusCode::NotFound_404);
+    }
+}
+
+TEST_CASE("server::FrontBundle")
+{
+    st::TestBundle bundle;
+
+    SECTION("serves a file written after the construction in debug")
+    {
+        filesystem::write_file(bundle.dir() / "late.css", "body{}");
+
+        httplib::Request req;
+        req.path = "/late.css";
+        httplib::Response res;
+        server::static_file(req, res, bundle.bundle());
+
+#ifdef _DEBUG
+        // debug builds re-read the bundle directory on every call
+        REQUIRE(res.status == -1);
+#else
+        REQUIRE(res.status == httplib::StatusCode::NotFound_404);
+#endif
     }
 }
 
@@ -160,16 +189,16 @@ TEST_CASE("server::sw")
 
 TEST_CASE("server::index")
 {
-    const std::filesystem::path& bundle{ st::bundle_dir() };
+    st::TestBundle bundle;
 
     SECTION("serves the index with website metadata to normal users")
     {
         httplib::Request req;
         httplib::Response res;
-        server::index(req, res, bundle);
+        server::index(req, res, bundle.bundle());
 
-        REQUIRE(res.body.find("__ENV_PLACEHOLDER__") == std::string::npos);
-        REQUIRE(res.body.find(env::website_name) != std::string::npos);
+        REQUIRE_FALSE(res.body.contains("__ENV_PLACEHOLDER__"));
+        REQUIRE(res.body.contains(env::website_name));
     }
 
     SECTION("serves OpenGraph metadata to bots")
@@ -178,20 +207,20 @@ TEST_CASE("server::index")
         st::set_header(req, "User-Agent", "Slackbot-LinkExpanding 1.0");
         st::set_header(req, "Host", "video.example.com");
         httplib::Response res;
-        server::index(req, res, bundle);
+        server::index(req, res, bundle.bundle());
 
-        REQUIRE(res.body.find("og:title") != std::string::npos);
-        REQUIRE(res.body.find("Welcome to " + env::website_name + " home") != std::string::npos);
+        REQUIRE(res.body.contains("og:title"));
+        REQUIRE(res.body.contains("Welcome to " + env::website_name + " home"));
     }
 }
 
 TEST_CASE("server::manifest")
 {
-    const std::filesystem::path& bundle{ st::bundle_dir() };
+    st::TestBundle bundle;
 
     httplib::Request req;
     httplib::Response res;
-    server::manifest(req, res, bundle);
+    server::manifest(req, res, bundle.bundle());
 
     SECTION("updates the manifest with the website names")
     {

@@ -1,4 +1,4 @@
-#include "server_test.hpp"
+#include "temp_dir.h"
 
 #include <logging.h>
 #include <modules/logs.h>
@@ -6,6 +6,7 @@
 #include <sstream>
 
 #include <catch2/catch_test_macros.hpp>
+#include <httplib.h>
 
 namespace
 {

@@ -4,7 +4,8 @@ SQLite through [sqlite_orm](https://github.com/fnc12/sqlite_orm). Read this befo
 the `database::storage()` definition or any `Database` method that writes.
 
 Key files: `back/databasemodel.h` (row structs), `back/database.cpp` (schema, versioning, migration, queries),
-`back/database.h` (`Database` class), `back/server.cpp` (`server::start()` opens `data/video.db`).
+`back/database.h` (`IFileStore` port, `FileStore`, `Database` class),
+`back/server.cpp` (`server::start()` opens `data/video.db`).
 
 ## Schema
 
@@ -29,24 +30,91 @@ The schema is C++ code, not SQL files: `database::storage()` in `back/database.c
 - Only the migration uses a transaction. Multi-step updates are not atomic: `update_*` methods first remove all links
   in one locked block, then add the new ones in another (see "Known issues and decisions").
 
+## Files
+
+Video, thumbnail and HLS files go through the `IFileStore` port (`back/database.h`), injected in the `Database`
+constructor. The production implementation is `FileStore`, an adapter of the `common/filesystem.h` helpers, wired in
+`server.cpp`; the tests fake it in memory (`st::FakeFileStore`) to run the `Database` fully in memory
+(`st::MemoryEnv`, `back/tests/memory_env.h`). The file paths derive from the database file location
+(`videos/`, `thumbnails/`, `videos/hls_<id>/`).
+
+## Module interfaces
+
+The consumer modules take the concrete `Database` by `const&`: there is one storage seam, `IFileStore`, and no
+per-module ports. A module only calls the methods it needs by convention (the compiler no longer enforces it):
+keep the route handlers reviewing their own queries, and prefer narrowing a handler's queries over widening them.
+`server.cpp` wires the concrete `Database`; the handler unit tests run against the in-memory `Database` of
+`st::MemoryEnv` (`back/tests/test_admin_*.cpp`, `test_auth.cpp`, ...), and the SQL semantics are covered by the
+same suite in `back/tests/test_database.cpp`.
+
 ## Versioning and migration
 
 `database::current_version` (currently `3`) is the schema version the code expects. At startup
 `Database::create_tables()`:
 
-1. **Empty file** (no table): `sync_schema()` creates the tables.
+1. **Empty file** (no table): `sync_schema()` creates the tables and stores `current_version` (a fresh database must
+   not migrate on the next start).
 2. **Stored version == current version**: `sync_schema()` only.
 3. **Otherwise** (older version, or no version row): in one transaction, read every table into memory with the
    struct of its old version (`database::v1::user_struct`, `database::v1::video_struct`), drop the tables, run
    `sync_schema()`, write the rows back, then store `current_version`.
 
-History of the versions, deduced from `create_tables()`:
+History of the schema, rebuilt from git (`git log --follow -- back/database.cpp`):
 
-| Version | Change                                                             |
-| ------- | ------------------------------------------------------------------ |
-| 1       | `users` without `deactivated`, `videos` with `id` and `title` only |
-| 2       | `users.deactivated`                                                |
-| 3       | `videos.date`, `videos.location_id`                                |
+Until `60ce5a9` (2026-06-28, _fix database column update with version_) there was **no version at all**: every schema
+change was absorbed by `sync_schema()` at startup — fresh databases were fine, existing ones could lose the changed
+tables (sqlite_orm drops and recreates on column mismatch).
+
+Unversioned era:
+
+| Date       | Commit    | Change                                                                                                |
+| ---------- | --------- | ----------------------------------------------------------------------------------------------------- |
+| 2024-12-14 | `e9a79e1` | sqlite_orm schema replaces the previous database code                                                 |
+| 2024-12-22 | `85167ec` | `videos.content_path`, `videos.thumbnail_path` dropped (paths derived from the ids, still true today) |
+| 2025-04-20 | `566e6e7` | `groups`, `user_groups`, `video_group_rights` tables; `video_rights` renamed `video_user_rights`      |
+| 2026-06-13 | `2eca0bf` | `videos.views` dropped                                                                                |
+| 2026-06-27 | `15a896f` | `videos.title` becomes `unique()`                                                                     |
+
+Versioned era — a "no bump" row means the change landed **without** a version increment: a database already at the
+current version goes through case 2 above and only `sync_schema()` runs. Additive changes (a new table, a collation)
+converge safely; a rename does not — the old table is dropped, its rows are lost.
+
+| Date       | Commit    | Version | Change                                                                                                                                                                                          |
+| ---------- | --------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-06-28 | `60ce5a9` | 1       | version mechanism created (`version` table); legacy databases without a version row are marked current, no data migration                                                                       |
+| 2026-06-28 | `4424ec9` | —       | no bump: `collate_nocase()` on `users.name`, `groups.name`, `videos.title` (same day as the mechanism)                                                                                          |
+| 2026-07-31 | `d5a8d19` | —       | no bump: `user_video_bookmarks` table added (additive, `sync_schema()` creates it)                                                                                                              |
+| 2026-08-01 | `1b80bc4` | 2       | `users.deactivated`                                                                                                                                                                             |
+| 2026-08-05 | `0488514` | —       | no bump: `sessions` table added (additive)                                                                                                                                                      |
+| 2026-08-11 | `8f1cf08` | 3       | `videos.date`, `videos.location_id`; migration rewritten as the current backup/drop/restore, chaining any older version to the current one (replaced the v1→v2 specific machinery of `1b80bc4`) |
+| 2026-08-16 | `f5f4316` | —       | no bump: `places` renamed `locations` — **not additive**: on a same-version database `sync_schema()` drops `places`, its rows are lost (tolerated, the table was 5 days old)                    |
+
+Schema shapes per version (`v1::user_struct`, `v1::video_struct`):
+
+| Version | Shape                                                                                                          |
+| ------- | -------------------------------------------------------------------------------------------------------------- |
+| 1       | `users` without `deactivated`, `videos` with `id` and `title` only (plus the 2026-06-27 `unique()` on `title`) |
+| 2       | version 1 + `users.deactivated`                                                                                |
+| 3       | version 2 + `videos.date`, `videos.location_id`                                                                |
+
+### Migration tests register
+
+Migration tests live in their own file, `back/tests/test_database_migration.cpp` (one TEST_CASE per migration, on the
+in-memory suite described in `plan-tests-database-memory.md`): create a database in the previous version, fill it,
+run `create_tables()`, check the rows.
+
+**Rule**: every migration that reaches the base branch is documented here at merge time — what it changes and what its
+test must assert — so the test can be written retroactively when it was not part of the merge. Once tested, replace the
+row with a check mark and the TEST_CASE name.
+
+| Migration  | Status | What the test must assert                                                                                                                                                                                                                                                                                                                                     | TEST_CASE                                  |
+| ---------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| (empty) →3 | tested | Tables created by `sync_schema()`, version row == 3, `create_tables()` stays idempotent on a second call.                                                                                                                                                                                                                                                     | `database::create_tables (empty database)` |
+| 1 → 3      | tested | From a v1 database: `users` preserved with `deactivated` reset to false; `videos` preserved with `date`/`location_id` null; every other table (admins, groups, links, bookmarks, sessions, locations, authors, tags) preserved row for row; version row == 3. The current code migrates v1 directly to v3 with both `v1::user_struct` and `v1::video_struct`. | `database::create_tables (v1 database)`    |
+| 2 → 3      | tested | From a v2 database: `users` preserved with their `deactivated` values (no reset, the user struct is already the current one); `videos` preserved with `date`/`location_id` null; other tables and links preserved; version row == 3.                                                                                                                          | `database::create_tables (v2 database)`    |
+
+All the migrations above were merged without a test (the versioned ones predate any migration test, the no-bump ones
+predate this register): they are documented from git history and tested retroactively.
 
 ### Changing the schema
 
@@ -72,21 +140,12 @@ drop and recreate the table, losing its rows. So every schema change must go thr
   version that reads it.
 - Changing a cascade changes behaviour elsewhere: deleting the last group of a restricted video makes it public (see
   [permissions.md](permissions.md)).
-- Tests always start from an empty database (`back/tests/server_test.hpp`): migrations are not tested today.
 
 ## Known issues and decisions
 
 Status: **Planned** (a GitLab issue exists), **Later** (accepted improvement, no issue yet),
 **Accepted** (known and intended for now), **Open** (not decided yet).
 
-- **Planned** — **A fresh database never stores its version.** Case 1 above runs `sync_schema()` without writing
-  `current_version`, so the second start finds no version row and migrates "from v0": `users` and `videos` are read
-  with the v1 structs, which **resets `users.deactivated` and loses `videos.date` and `videos.location_id`** of
-  everything created during the first run. The version is then stored and later starts are fine. Reproduced with a
-  test (create a database, deactivate a user, call `create_tables()` again: the user is no longer deactivated). Fix:
-  store `current_version` in case 1, with a test.
-- **Later** — Migrations have no test (see "Changing the schema", step 6). Planned with the work raising the back
-  test level.
 - **Later** — `update_group_users`, `update_group_video_rights`, `update_user_groups` and `update_user_video_rights`
   remove all links, then add the new ones without a transaction. If the second step fails, the links are lost; for
   video rights the video becomes **public**. Acceptable for now; wrap each update in a transaction.

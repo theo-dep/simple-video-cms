@@ -12,7 +12,8 @@ Run every command from the repository root.
 | `common/` tests                      | `just test-common`                            |
 | `common/` tests, filtered by name    | `just test-common 'su::split*'`               |
 | Everything depending on `common/`    | `just check-back` (server tests included)     |
-| clang-tidy (slow, warnings are errors) | `just cpplint`                              |
+| clang-tidy on changed files (warnings are errors) | `clang-tidy-22 -p build/lint common/foo.cpp` |
+| clang-tidy on everything (CI lint build, very slow) | `just cpplint`                          |
 | Format changed files                 | `clang-format -i common/foo.cpp common/foo.h` |
 
 - A change in `common/` can break the server: always finish with `just check-back`, not only `just test-common`.
@@ -47,7 +48,7 @@ Run every command from the repository root.
 ## Code style
 
 Same rules as `back/AGENTS.md`: `-Werror`, `.clang-format`, `.clang-tidy` naming (`lower_case` functions,
-`_` prefix for private members), project headers with `""`.
+`_` prefix for private members), headers of the same library with `""`, every other include with `<>`.
 
 ## Do not
 

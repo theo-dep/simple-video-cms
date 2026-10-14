@@ -1,6 +1,6 @@
 #include "video.h"
 
-#include "logging.h"
+#include <logging.h>
 
 extern "C" {
 #include <libavcodec/avcodec.h>

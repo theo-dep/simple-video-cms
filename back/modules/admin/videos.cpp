@@ -2,12 +2,13 @@
 
 #include "apimodel.h"
 #include "database.h"
-#include "logging.h"
-#include "servercommon.h"
 #include "serverutil.h"
 #include "session.h"
-#include "stringutils.h"
 #include "video.h"
+
+#include <logging.h>
+#include <servercommon.h>
+#include <stringutils.h>
 
 #include <httplib.h>
 #include <nlohmann/json.hpp>
@@ -15,6 +16,24 @@
 #include <filesystem>
 #include <optional>
 #include <vector>
+
+namespace
+{
+    // FFmpeg implementation of the VideoProcessor port
+    class FfmpegVideoProcessor final : public server::VideoProcessor
+    {
+    public:
+        [[nodiscard]] std::string thumbnail(const std::string& video_content) const override
+        {
+            return video::thumbnail(video_content);
+        }
+
+        [[nodiscard]] bool convert_to_hls(const std::string& video_content, const std::string& out_dir, const std::string& name) const override
+        {
+            return video::convert_to_hls(video_content, out_dir, name);
+        }
+    };
+}
 
 void server::admin_video_list(const httplib::Request& req, httplib::Response& res, const Session& session, const Database& db)
 {
@@ -69,7 +88,7 @@ void server::admin_video(const httplib::Request& req, httplib::Response& res, co
     res.set_content(nlohmann::json(admin_video).dump(), "application/json");
 }
 
-void server::admin_add_video(const httplib::Request& req, httplib::Response& res, const Session& session, const Database& db)
+void server::admin_add_video(const httplib::Request& req, httplib::Response& res, const Session& session, const Database& db, const VideoProcessor& processor)
 {
     if (authenticated_admin(req, session, db) == Session::invalid_user_id()) {
         res.status = httplib::StatusCode::Unauthorized_401;
@@ -90,15 +109,6 @@ void server::admin_add_video(const httplib::Request& req, httplib::Response& res
 
     const std::string video_title{ su::trim(req.form.get_field("title")) };
     const std::string video_date{ su::trim(req.form.get_field("date")) };
-    const std::optional video_opt_date{ video_date.empty() ? std::nullopt : std::optional(video_date) };
-    const int location_id{ su::string_to_int(req.form.get_field("locationId")) };
-    const std::optional location_opt_id{ location_id == 0 ? std::nullopt : std::optional(location_id) };
-    const std::string video_content{ req.form.get_file("video").content };
-    const std::string thumbnail_content{ video::thumbnail(video_content) };
-    const std::vector author_ids{ extract_ids(req.form.get_field("authorIds")) };
-    const std::vector tag_ids{ extract_ids(req.form.get_field("tagIds")) };
-    const std::vector group_ids{ extract_ids(req.form.get_field("groupIds")) };
-    const std::vector user_ids{ extract_ids(req.form.get_field("userIds")) };
 
     if (!validate_text(res, video_title)) {
         return;
@@ -108,11 +118,21 @@ void server::admin_add_video(const httplib::Request& req, httplib::Response& res
         return;
     }
 
+    const std::optional video_opt_date{ video_date.empty() ? std::nullopt : std::optional(video_date) };
+    const int location_id{ su::string_to_int(req.form.get_field("locationId")) };
+    const std::optional location_opt_id{ location_id == 0 ? std::nullopt : std::optional(location_id) };
+    const std::string video_content{ req.form.get_file("video").content };
+    const std::string thumbnail_content{ processor.thumbnail(video_content) };
+    const std::vector author_ids{ extract_ids(req.form.get_field("authorIds")) };
+    const std::vector tag_ids{ extract_ids(req.form.get_field("tagIds")) };
+    const std::vector group_ids{ extract_ids(req.form.get_field("groupIds")) };
+    const std::vector user_ids{ extract_ids(req.form.get_field("userIds")) };
+
     const std::optional video_id{
         db.add_video(video_title, video_opt_date, location_opt_id, video_content)
             .and_then([&](int video_id) -> std::optional<int> {
                 const std::filesystem::path video_path{ db.hls_video_path(video_id) };
-                const bool converted{ video::convert_to_hls(video_content, video_path.string(), Database::hls_video_name(video_id)) };
+                const bool converted{ processor.convert_to_hls(video_content, video_path.string(), Database::hls_video_name(video_id)) };
                 return converted ? std::optional(video_id) : std::nullopt;
             })
             .and_then([&](int id) -> std::optional<int> {
@@ -237,10 +257,11 @@ void server::admin_download_video(const httplib::Request& req, httplib::Response
 
 void server::videos_routes(httplib::Server& server, Session& session, const Database& db)
 {
+    static const FfmpegVideoProcessor processor;
     server
         .Get("/api/admin/video-list", sc::serve(admin_video_list, std::cref(session), std::cref(db)))
         .Get("/api/admin/video/:video_id", sc::serve(admin_video, std::cref(session), std::cref(db)))
-        .Post("/api/admin/add-video", sc::serve(admin_add_video, std::cref(session), std::cref(db)))
+        .Post("/api/admin/add-video", sc::serve(admin_add_video, std::cref(session), std::cref(db), std::cref(processor)))
         .Post("/api/admin/update-video/:video_id", sc::serve(admin_update_video, std::cref(session), std::cref(db)))
         .Post("/api/admin/delete-video/:video_id", sc::serve(admin_delete_video, std::cref(session), std::cref(db)))
         .Get("/api/admin/download-video/:video_id", sc::serve(admin_download_video, std::cref(session), std::cref(db)));

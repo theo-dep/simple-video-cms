@@ -2,10 +2,11 @@
 #include "database.h"
 
 #include "env.h"
-#include "filesystem.h"
-#include "logging.h"
-#include "servercommon.h"
-#include "stringutils.h"
+
+#include <filesystem.h>
+#include <logging.h>
+#include <servercommon.h>
+#include <stringutils.h>
 
 #include <httplib.h>
 #include <nlohmann/json.hpp>
@@ -17,13 +18,89 @@
 #include <regex>
 #include <string>
 
-#ifdef _DEBUG // debug, allow reload of static files
-#define STATIC
-#else // production, don't parse multiple times
-#define STATIC static
-#endif
+namespace server
+{
+    FrontBundle::FrontBundle(std::filesystem::path bundle_dir)
+        : _bundle_dir{ std::move(bundle_dir) }
+        , _files{ scan_files() }
+        , _manifest{ read_manifest() }
+        , _index{ read_index() }
+    {
+    }
 
-void server::video(const httplib::Request& req, httplib::Response& res, const std::filesystem::path& bundle_dir, const Database& db)
+    const std::map<std::string, StaticFile>& FrontBundle::files() const
+    {
+#ifdef _DEBUG
+        // dev reload: re-read the bundle directory on every call
+        _files = scan_files();
+#endif
+        return _files;
+    }
+
+    const std::string& FrontBundle::manifest() const
+    {
+#ifdef _DEBUG
+        _manifest = read_manifest();
+#endif
+        return _manifest;
+    }
+
+    const std::string& FrontBundle::index() const
+    {
+#ifdef _DEBUG
+        _index = read_index();
+#endif
+        return _index;
+    }
+
+    std::map<std::string, StaticFile> FrontBundle::scan_files() const
+    {
+        std::map<std::string, StaticFile> files;
+        for (const std::filesystem::directory_entry& entry : std::filesystem::recursive_directory_iterator(_bundle_dir)) {
+            if (entry.is_regular_file() && entry.path().filename() != "index.html") {
+                const std::string rel{ "/" + std::filesystem::relative(entry.path(), _bundle_dir).string() };
+
+                static const std::regex hash_file_regex("^[a-zA-Z0-9_-]+-[a-zA-Z0-9_-]{8,}\\.[a-z]+$");
+                const StaticFile file{
+                    .path = entry.path().string(),
+                    .cache_control = std::regex_match(entry.path().filename().string(), hash_file_regex)
+                                         ? "public, max-age=31536000, immutable" // 1 year
+                                         : std::string{}
+                };
+
+                files.emplace(rel, file);
+            }
+        }
+        return files;
+    }
+
+    std::string FrontBundle::read_manifest() const
+    {
+        const std::filesystem::path manifest_file{ _bundle_dir / "manifest.json" };
+        const std::string manifest_content{ filesystem::read_file(manifest_file) };
+        nlohmann::json manifest = nlohmann::json::parse(manifest_content);
+        manifest.update(nlohmann::json{
+            { "name", env::website_name },
+            { "short_name", env::short_website_name } });
+        return manifest.dump();
+    }
+
+    std::string FrontBundle::read_index() const
+    {
+        const nlohmann::json env_json{
+            { "websiteName", env::website_name },
+        };
+
+        const std::filesystem::path index_file{ _bundle_dir / "index.html" };
+        const std::string index_content{ filesystem::read_file(index_file) };
+
+        const std::regex env_regex{ "__ENV_PLACEHOLDER__" };
+        // replace all occurrences of envPattern with env_json.dump()
+        return std::regex_replace(index_content, env_regex, env_json.dump());
+    }
+}
+
+void server::video(const httplib::Request& req, httplib::Response& res, const FrontBundle& bundle, const Database& db)
 {
     const std::string video_id{ req.path_params.at("id") };
     const std::optional video{ db.video(su::string_to_int(video_id)) };
@@ -36,48 +113,18 @@ void server::video(const httplib::Request& req, httplib::Response& res, const st
     const std::string description{ "Watch " + video->title + " video" };
     const std::string thumbnail_url{ "/api/thumbnail/" + video_id };
     const std::string video_url{ "/video/" + video_id };
-    serve_index(req, res, bundle_dir,
+    serve_index(req, res, bundle,
                 { .title = video->title,
                   .description = description,
                   .image = thumbnail_url,
                   .url = video_url });
 }
 
-namespace server
+void server::static_file(const httplib::Request& req, httplib::Response& res, const FrontBundle& bundle)
 {
-    struct StaticFile
-    {
-        std::string path;
-        std::string cache_control;
-    };
-}
-
-void server::static_file(const httplib::Request& req, httplib::Response& res, const std::filesystem::path& bundle_dir)
-{
-    STATIC const std::map bundle_files{
-        [&bundle_dir] {
-            std::map<std::string, StaticFile> files;
-            for (const std::filesystem::directory_entry& entry : std::filesystem::recursive_directory_iterator(bundle_dir)) {
-                if (entry.is_regular_file() && entry.path().filename() != "index.html") {
-                    const std::string rel{ "/" + std::filesystem::relative(entry.path(), bundle_dir).string() };
-
-                    static const std::regex hash_file_regex("^[a-zA-Z0-9_-]+-[a-zA-Z0-9_-]{8,}\\.[a-z]+$");
-                    const StaticFile file{
-                        .path = entry.path().string(),
-                        .cache_control = std::regex_match(entry.path().filename().string(), hash_file_regex)
-                                             ? "public, max-age=31536000, immutable" // 1 year
-                                             : std::string{}
-                    };
-
-                    files.emplace(rel, file);
-                }
-            }
-            return files;
-        }()
-    };
-
-    const auto bundle_file_it{ bundle_files.find(req.path) };
-    if (bundle_file_it == bundle_files.end()) {
+    const std::map<std::string, StaticFile>& files{ bundle.files() };
+    const auto bundle_file_it{ files.find(req.path) };
+    if (bundle_file_it == files.end()) {
         logging::error{ "File not found: {}", req.path };
         res.status = httplib::StatusCode::NotFound_404;
         return;
@@ -99,43 +146,32 @@ void server::sw(const httplib::Request& /*req*/, httplib::Response& res, const s
     res.set_file_content(sw_path.string());
 }
 
-void server::index(const httplib::Request& req, httplib::Response& res, const std::filesystem::path& bundle_dir)
+void server::index(const httplib::Request& req, httplib::Response& res, const FrontBundle& bundle)
 {
     const std::string title{ env::website_name };
     const std::string description{ "Welcome to " + env::website_name + " home" };
     const std::string icon_url{ "/assets/icons/preview.png" };
     const std::string website_url{ "/" };
-    serve_index(req, res, bundle_dir,
+    serve_index(req, res, bundle,
                 { .title = title,
                   .description = description,
                   .image = icon_url,
                   .url = website_url });
 }
 
-void server::manifest(const httplib::Request& /*req*/, httplib::Response& res, const std::filesystem::path& bundle_dir)
+void server::manifest(const httplib::Request& /*req*/, httplib::Response& res, const FrontBundle& bundle)
 {
-    STATIC const std::string manifest_content{
-        [&bundle_dir] {
-            const std::filesystem::path manifest_file{ bundle_dir / "manifest.json" };
-            const std::string manifest_content{ filesystem::read_file(manifest_file) };
-            nlohmann::json manifest = nlohmann::json::parse(manifest_content);
-            manifest.update(nlohmann::json{
-                { "name", env::website_name },
-                { "short_name", env::short_website_name } });
-            return manifest.dump();
-        }()
-    };
-    res.set_content(manifest_content, "application/json");
+    res.set_content(bundle.manifest(), "application/json");
 }
 
-void server::front_routes(httplib::Server& server, const std::filesystem::path& bundle_dir, const std::filesystem::path& sw_path, const Database& db)
+void server::front_routes(httplib::Server& server, const FrontBundle& bundle, const std::filesystem::path& sw_path, const Database& db)
 {
     server
         .Get("/sw.js", sc::serve(sw, std::cref(sw_path)))
-        .Get("/video/:id", sc::serve(video, std::cref(bundle_dir), std::cref(db)))
-        .Get(R"(.*\/manifest\.json$)", sc::serve(manifest, std::cref(bundle_dir)))
-        .Get(R"((?!\/api\/).*\.[^/]+$)", sc::serve(static_file, std::cref(bundle_dir)))
-        .Get(R"((?!\/api\/).*)", sc::serve(index, std::cref(bundle_dir)));
+        .Get("/video/:id", sc::serve(video, std::cref(bundle), std::cref(db)))
+        .Get(R"(.*\/manifest\.json$)", sc::serve(manifest, std::cref(bundle)))
+        .Get(R"((?!\/api\/).*\.[^/]+$)", sc::serve(static_file, std::cref(bundle)))
+        .Get(R"((?!\/api\/).*)", sc::serve(index, std::cref(bundle)));
 }
 
 bool server::is_bot(const std::string& user_agent)
@@ -153,7 +189,7 @@ bool server::is_bot(const std::string& user_agent)
            }) != bots.cend();
 }
 
-void server::serve_index(const httplib::Request& req, httplib::Response& res, const std::filesystem::path& bundle_dir, const IndexMetaData& metadata)
+void server::serve_index(const httplib::Request& req, httplib::Response& res, const FrontBundle& bundle, const IndexMetaData& metadata)
 {
     // Always revalidate: index.html references hashed bundles, a cached
     // copy would request bundles that no longer exist after a deploy
@@ -190,20 +226,6 @@ void server::serve_index(const httplib::Request& req, httplib::Response& res, co
         res.set_content(html, "text/html");
     } else {
         // normal user
-        STATIC const std::string index_content{
-            [&bundle_dir] {
-                const nlohmann::json env_json{
-                    { "websiteName", env::website_name },
-                };
-
-                const std::filesystem::path index_file{ bundle_dir / "index.html" };
-                const std::string index_content{ filesystem::read_file(index_file) };
-
-                const std::regex env_regex{ "__ENV_PLACEHOLDER__" };
-                // replace all occurrences of envPattern with env_json.dump()
-                return std::regex_replace(index_content, env_regex, env_json.dump());
-            }()
-        };
-        res.set_content(index_content, "text/html");
+        res.set_content(bundle.index(), "text/html");
     }
 }

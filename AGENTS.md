@@ -34,6 +34,10 @@ Simple Video CMS: a C++26 server (cpp-httplib, SQLite, FFmpeg) serving a Preact 
 - Markdown and YAML/JSON are formatted with Prettier too: run `npx prettier --check <changed files>` (or `--write`) on
   every `.md`/`.yml`/`.json` you touch — the pre-commit hook enforces it (`files: \.(js|mjs|cjs|css|html|json|md|yml|yaml)$`
   in `.pre-commit-config.yaml`).
+- To lint C++, always run `clang-tidy` directly with the `build/lint` compile-commands database, on the changed
+  files only: `clang-tidy-22 -p build/lint <files>`. Never lint with the `cpplint` tool, never run `clang-tidy`
+  without `-p`, and do not run `just cpplint` (that is the full CI lint build, very slow). If
+  `build/lint/compile_commands.json` is missing or stale, regenerate it with `cmake --preset lint` before linting.
 - CI (`.gitlab-ci/`) runs the same tests and lints: keep it green.
 - Some `docs/` pages end with "Known issues and decisions". Never report an item again as a new finding.
   - **Accepted**: do not change it unless the task explicitly asks for it.
