@@ -1,25 +1,21 @@
 #pragma once
 
 // Fixtures shared by the server API module tests.
-//
-// server.cpp is included here exactly once for the whole test binary:
-// server::start() is not inline, so including server.cpp in several
-// translation units would break linking. Each module test file includes this
-// header and is in turn included by test_server.cpp, the only compiled
-// translation unit of the server tests.
 
-#include "../server.cpp"
+#include <crypto.h>
+#include <database.h>
+#include <filesystem.h>
+#include <session.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <httplib.h>
 
 #include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <format>
-#include <memory>
 #include <stdexcept>
 #include <string>
-#include <utility>
 
 namespace st
 {

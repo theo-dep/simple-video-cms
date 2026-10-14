@@ -1,6 +1,9 @@
-// Tests of the admin stats module of server.cpp: admin_stats
-
 #include "server_test.hpp"
+
+#include <modules/admin/stats.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
 
 TEST_CASE("server::admin_stats")
 {

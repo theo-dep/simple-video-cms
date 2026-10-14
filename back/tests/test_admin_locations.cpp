@@ -1,7 +1,9 @@
-// Tests of the admin locations module of server.cpp:
-// admin_location_list, admin_add_location, admin_update_location, admin_delete_location
-
 #include "server_test.hpp"
+
+#include <modules/admin/locations.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
 
 TEST_CASE("server::admin_location_list")
 {

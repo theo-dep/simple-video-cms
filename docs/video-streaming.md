@@ -6,7 +6,8 @@ sessions, anti-scraping rules) is described in [video-session.md](video-session.
 ## Key files
 
 - `back/video.h`, `back/video.cpp`: FFmpeg processing (`video::thumbnail`, `video::convert_to_hls`).
-- `back/server.cpp`: `admin_add_video` (upload), `video_playlist`, `video_segment`, `thumbnail`, `admin_download_video`,
+- `back/modules/admin/videos.cpp`: `admin_add_video` (upload), `admin_download_video`.
+- `back/modules/video_user.cpp`: `video_playlist`, `video_segment`, `thumbnail`,
   helpers `has_video_right`, `request_from_video`, `request_from_sw`, `playlist_with_session`.
 - `back/database.cpp`: storage paths (`video_path`, `hls_video_path`, `thumbnail_path`) and file reads.
 - `front/component/Video.js`: video.js player. `front/pages/WatchVideo.js`: page that lazy-loads it.

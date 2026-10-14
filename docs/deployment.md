@@ -75,7 +75,7 @@ Stages: `.pre` → `build` → `test` → `lint` → `review` → `deploy`.
 
 - Adding a dynamically linked dependency breaks the `FROM scratch` image (the binary must stay static).
 - Moving files in `dist/` or changing the working directory logic breaks static file serving and the `data/` location.
-- Release serves a file list built once at the first request (`STATIC` in `server.cpp`): files added to `dist/` after start are
+- Release serves a file list built once at the first request (`STATIC` in `back/modules/front.cpp`): files added to `dist/` after start are
   not served until restart.
 - `index.html` and `sw.js` must stay `no-cache`, hashed files `immutable`: see `docs/offline.md`.
 - A job without `.merge-rules`/`.deploy-rules` runs on every pipeline; check the rules when adding a job.

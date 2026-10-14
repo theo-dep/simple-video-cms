@@ -1,7 +1,9 @@
-// Tests of the admin authors module of server.cpp:
-// admin_author_list, admin_add_author, admin_update_author, admin_delete_author
-
 #include "server_test.hpp"
+
+#include <modules/admin/authors.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
 
 TEST_CASE("server::admin_author_list")
 {

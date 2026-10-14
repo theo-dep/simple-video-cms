@@ -1,9 +1,10 @@
-// Tests of the video user module of server.cpp:
-// has_video_right, request_from_video, request_from_sw, playlist_with_session,
-// bookmark, video_playlist, thumbnail, video_segment, add_video_session,
-// start_video_session, reset_video_session, clear_video_session
-
 #include "server_test.hpp"
+
+#include <modules/video_user.h>
+#include <videosession.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
 
 namespace
 {
@@ -26,6 +27,18 @@ namespace
             st::write_segment(env, video_id, "seg_001.ts", "segment-1");
         }
     };
+
+    // Creates a video session through the add_video_session handler and returns its id
+    std::string add_video_session(const VideoFixture& fixture, Session& session, VideoSession& video_session)
+    {
+        httplib::Request req;
+        st::set_path_param(req, "video_id", std::to_string(fixture.video_id));
+        st::set_header(req, "Referer", video_page_url(fixture.video_id));
+        httplib::Response res;
+        server::add_video_session(req, res, session, fixture.env.db(), video_session);
+        REQUIRE(res.status == httplib::StatusCode::OK_200);
+        return nlohmann::json::parse(res.body).at("session").get<std::string>();
+    }
 }
 
 TEST_CASE("server::has_video_right")
@@ -174,11 +187,13 @@ TEST_CASE("server::video_playlist")
 {
     VideoFixture fixture{ "Video" };
     Session session;
+    VideoSession video_session;
+    const std::string video_session_id{ add_video_session(fixture, session, video_session) };
 
-    auto request = [&fixture](const char* referer = nullptr) {
+    auto request = [&fixture, &video_session_id](const char* referer = nullptr) {
         httplib::Request req;
         st::set_path_param(req, "video_id", std::to_string(fixture.video_id));
-        st::set_param(req, "session", "xyz");
+        st::set_param(req, "session", video_session_id);
         if (referer != nullptr) {
             st::set_header(req, "Referer", referer);
         }
@@ -188,7 +203,7 @@ TEST_CASE("server::video_playlist")
     SECTION("returns 403 without a video or sw referer")
     {
         httplib::Response res;
-        server::video_playlist(request(), res, session, fixture.env.db());
+        server::video_playlist(request(), res, session, fixture.env.db(), video_session);
 
         REQUIRE(res.status == httplib::StatusCode::Forbidden_403);
     }
@@ -196,20 +211,32 @@ TEST_CASE("server::video_playlist")
     SECTION("serves the playlist with the video session from the video page")
     {
         httplib::Response res;
-        server::video_playlist(request(video_page_url(fixture.video_id).c_str()), res, session, fixture.env.db());
+        server::video_playlist(request(video_page_url(fixture.video_id).c_str()), res, session, fixture.env.db(), video_session);
 
         REQUIRE(res.status == -1);
-        REQUIRE(res.body.find("seg_000.ts?session=xyz") != std::string::npos);
-        REQUIRE(res.body.find("seg_001.ts?session=xyz") != std::string::npos);
+        REQUIRE(res.body.find("seg_000.ts?session=" + video_session_id) != std::string::npos);
+        REQUIRE(res.body.find("seg_001.ts?session=" + video_session_id) != std::string::npos);
         REQUIRE(res.get_header_value("Content-Type") == "application/vnd.apple.mpegurl");
     }
 
     SECTION("serves the playlist from the service worker")
     {
         httplib::Response res;
-        server::video_playlist(request("https://video.example.com/sw.js"), res, session, fixture.env.db());
+        server::video_playlist(request("https://video.example.com/sw.js"), res, session, fixture.env.db(), video_session);
 
         REQUIRE(res.status == -1);
+    }
+
+    SECTION("returns 401 for an unknown video session")
+    {
+        httplib::Request req;
+        st::set_path_param(req, "video_id", std::to_string(fixture.video_id));
+        st::set_param(req, "session", "wrong-session");
+        st::set_header(req, "Referer", video_page_url(fixture.video_id));
+        httplib::Response res;
+        server::video_playlist(req, res, session, fixture.env.db(), video_session);
+
+        REQUIRE(res.status == httplib::StatusCode::Unauthorized_401);
     }
 
     SECTION("returns 404 for an unknown video")
@@ -218,7 +245,7 @@ TEST_CASE("server::video_playlist")
         st::set_path_param(req, "video_id", "999");
         st::set_header(req, "Referer", "https://video.example.com/video/999");
         httplib::Response res;
-        server::video_playlist(req, res, session, fixture.env.db());
+        server::video_playlist(req, res, session, fixture.env.db(), video_session);
 
         REQUIRE(res.status == httplib::StatusCode::NotFound_404);
     }
@@ -232,7 +259,7 @@ TEST_CASE("server::video_playlist")
         st::set_path_param(req, "video_id", std::to_string(missing_playlist_video));
         st::set_header(req, "Referer", video_page_url(missing_playlist_video));
         httplib::Response res;
-        REQUIRE_THROWS(server::video_playlist(req, res, session, fixture.env.db()));
+        REQUIRE_THROWS(server::video_playlist(req, res, session, fixture.env.db(), video_session));
     }
 
     SECTION("returns 401 for an unauthorized video")
@@ -245,7 +272,7 @@ TEST_CASE("server::video_playlist")
         st::set_path_param(req, "video_id", std::to_string(restricted_video));
         st::set_header(req, "Referer", video_page_url(restricted_video));
         httplib::Response res;
-        server::video_playlist(req, res, session, fixture.env.db());
+        server::video_playlist(req, res, session, fixture.env.db(), video_session);
 
         REQUIRE(res.status == httplib::StatusCode::Unauthorized_401);
     }
@@ -288,21 +315,6 @@ TEST_CASE("server::thumbnail")
         REQUIRE(res.status == -1);
         REQUIRE(res.body == "jpeg-content");
         REQUIRE(res.get_header_value("Content-Type") == "image/jpeg");
-    }
-}
-
-namespace
-{
-    // Creates a video session through the add_video_session handler and returns its id
-    std::string add_video_session(const VideoFixture& fixture, Session& session, VideoSession& video_session)
-    {
-        httplib::Request req;
-        st::set_path_param(req, "video_id", std::to_string(fixture.video_id));
-        st::set_header(req, "Referer", video_page_url(fixture.video_id));
-        httplib::Response res;
-        server::add_video_session(req, res, session, fixture.env.db(), video_session);
-        REQUIRE(res.status == httplib::StatusCode::OK_200);
-        return nlohmann::json::parse(res.body).at("session").get<std::string>();
     }
 }
 

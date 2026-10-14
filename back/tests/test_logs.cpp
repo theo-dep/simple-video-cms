@@ -1,8 +1,11 @@
-// Tests of the logs module of server.cpp: logs
-
 #include "server_test.hpp"
 
+#include <logging.h>
+#include <modules/logs.h>
+
 #include <sstream>
+
+#include <catch2/catch_test_macros.hpp>
 
 namespace
 {

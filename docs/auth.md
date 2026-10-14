@@ -4,7 +4,7 @@ How users log in, how sessions live, and how passwords are set. Read this before
 password routes. Who may access what once logged in is in [permissions.md](permissions.md).
 
 Key files: `back/session.h/.cpp` (session store), `common/cookie.cpp` (cookie format), `common/crypto.cpp` (hashing),
-`back/server.cpp` (routes `refresh`, `login`, `logout`, `add_password`, `update_*`), `front/store/auth.js`,
+`back/modules/auth.cpp` (routes `refresh`, `login`, `logout`, `add_password`, `update_*`), `front/store/auth.js`,
 `front/pages/Login.js`, `ResetPassword.js`, `Logout.js`. Tests: `back/tests/test_session.cpp`, `test_auth.cpp`,
 `common/tests/test_cookie.cpp`.
 

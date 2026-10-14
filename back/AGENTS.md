@@ -25,7 +25,12 @@ Run every command from the repository root.
 
 ## Layout
 
-- `server.cpp/.h`: all routes (`/api/...`) and handlers in namespace `server`, wired with `sc::serve(...)` in `server::start()`.
+- `server.cpp/.h`: `server::start()`: configuration, session wiring; assembles the module routes.
+  `serverutil.h/.cpp`: helpers shared by the modules (session checks, id extraction, input validation).
+- Route handler modules in `modules/<theme>/<module>.h/.cpp` (admin modules nested in `modules/admin/`), each owning
+  its handlers and its `<module>_routes(...)` registration: `modules/front.*` (bundle, SEO metadata, manifest,
+  service worker), `modules/logs.*`, `modules/auth.*`, `modules/video_user.*`, and
+  `modules/admin/{stats,videos,locations,authors,tags,admins,users,groups}.*`.
 - `database.cpp/.h`, `databasemodel.h`: sqlite_orm storage and queries. `apimodel.h`: JSON models exchanged with the front.
 - `session.*`: authentication sessions. `videosession.*`: video streaming sessions. `video.*`: FFmpeg processing, thumbnails.
 - `env.h`: configuration from environment variables.
@@ -42,12 +47,15 @@ Run every command from the repository root.
 
 ## Tests (Catch2 v3)
 
-- `back/tests/test_session.cpp`, `test_videosession.cpp`: compiled on their own.
-- Server API tests are a **unity build**: `test_server.cpp` `#include`s every `test_<module>.cpp`, and each of them
-  includes `server_test.hpp`, which includes `../server.cpp` once. Shared fixtures (temporary dir, database, server) live in
+- `back/tests/test_session.cpp`, `test_videosession.cpp`: unit tests of the `Session` / `VideoSession` classes
+  (no fixtures).
+- `back/tests/test_serverutil.cpp`: unit tests of the `serverutil.h/.cpp` helpers (fixtures from `server_test.hpp`).
+- Server API tests: each `test_<module>.cpp` is its own translation unit in the `back_tests` target, includes
+  `server_test.hpp` and the tested module header (`<modules/<theme>/<module>.h>`), and links the handlers from
+  the `back_common` library. Shared fixtures (temporary dir, database, server) live in
   `server_test.hpp` (namespace `st`).
-  - To add an API test file: create `back/tests/test_<module>.cpp`, include `server_test.hpp`, then add an
-    `#include "test_<module>.cpp"` line in `test_server.cpp`. **Do not** add it to `back/tests/CMakeLists.txt`.
+  - To add an API test file: create `back/tests/test_<module>.cpp`, include `server_test.hpp` and the module
+    header, then add the file to `back/tests/CMakeLists.txt`.
 - Any change of behaviour comes with a test. Write or update the test first, check it fails, then fix the code.
 
 ## Code style

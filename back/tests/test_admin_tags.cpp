@@ -1,7 +1,9 @@
-// Tests of the admin tags module of server.cpp:
-// admin_tag_list, admin_add_tag, admin_update_tag, admin_delete_tag
-
 #include "server_test.hpp"
+
+#include <modules/admin/tags.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
 
 TEST_CASE("server::admin_tag_list")
 {

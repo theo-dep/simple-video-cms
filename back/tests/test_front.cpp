@@ -1,7 +1,10 @@
-// Tests of the routes module of server.cpp:
-// is_bot, serve_index, video, static_file, sw, index, manifest
-
 #include "server_test.hpp"
+
+#include <env.h>
+#include <modules/front.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
 
 TEST_CASE("server::is_bot")
 {

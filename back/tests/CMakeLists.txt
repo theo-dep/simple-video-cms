@@ -1,17 +1,20 @@
 set(target_name back_tests)
 add_executable(${target_name}
+    test_admin_admins.cpp
+    test_admin_authors.cpp
+    test_admin_groups.cpp
+    test_admin_locations.cpp
+    test_admin_stats.cpp
+    test_admin_tags.cpp
+    test_admin_users.cpp
+    test_admin_videos.cpp
+    test_auth.cpp
+    test_front.cpp
+    test_logs.cpp
+    test_serverutil.cpp
     test_session.cpp
+    test_video_user.cpp
     test_videosession.cpp
-    test_server.cpp
-)
-
-# The server API module tests include ../server.cpp through server_test.hpp:
-# test_server.cpp is the only translation unit that includes them, and it
-# needs the other server sources to link (server.cpp itself is included, not
-# compiled twice)
-target_sources(${target_name} PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/../database.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../video.cpp
 )
 
 target_link_libraries(${target_name} PRIVATE

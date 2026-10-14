@@ -1,8 +1,9 @@
-// Tests of the admin users module of server.cpp:
-// admin_user_list, admin_user, admin_add_user, admin_update_user,
-// admin_deactivate_user, admin_reset_user_password, admin_delete_user
-
 #include "server_test.hpp"
+
+#include <modules/admin/users.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
 
 TEST_CASE("server::admin_user_list")
 {

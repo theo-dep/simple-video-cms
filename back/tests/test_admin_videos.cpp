@@ -1,8 +1,9 @@
-// Tests of the admin videos module of server.cpp:
-// admin_video_list, admin_video, admin_add_video, admin_update_video,
-// admin_delete_video, admin_download_video
-
 #include "server_test.hpp"
+
+#include <modules/admin/videos.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
 
 namespace
 {
@@ -15,7 +16,7 @@ namespace
         int tag_id;
         int location_id;
         int group_id;
-        int user_id;
+        int user_id{ env.user().id };
 
         VideoAdminFixture()
         {
@@ -24,7 +25,6 @@ namespace
             tag_id = test_env.db().add_tag("Tag").value_or(0);
             location_id = test_env.db().add_location("Location").value_or(0);
             group_id = test_env.db().add_group("Group").value_or(0);
-            user_id = env.user().id;
             video_id = st::add_video(test_env, "Video");
         }
     };

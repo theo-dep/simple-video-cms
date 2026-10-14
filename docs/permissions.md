@@ -3,7 +3,7 @@
 Who can do what, and who can watch which video. Read this before touching roles, rights, groups or any `has_video_right` /
 `authenticated_admin` check.
 
-Key files: `back/databasemodel.h` (tables), `back/database.cpp` (queries), `back/server.cpp` (checks per route),
+Key files: `back/databasemodel.h` (tables), `back/database.cpp` (queries), `back/serverutil.h/.cpp`, `back/modules/video_user.cpp` (checks per route),
 `front/utils/adminLazy.js` (front guard), tests in `back/tests/test_video_user.cpp`, `test_auth.cpp`, `test_admin_*.cpp`.
 
 ## Roles

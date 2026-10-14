@@ -1,7 +1,9 @@
-// Tests of the admin groups module of server.cpp:
-// admin_group_list, admin_group, admin_add_group, admin_update_group, admin_delete_group
-
 #include "server_test.hpp"
+
+#include <modules/admin/groups.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
 
 TEST_CASE("server::admin_group_list")
 {

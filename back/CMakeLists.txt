@@ -1,6 +1,21 @@
 set(back_lib_name back_common)
 add_library(${back_lib_name}
+    modules/front.cpp
+    modules/logs.cpp
+    modules/auth.cpp
+    modules/video_user.cpp
+    modules/admin/stats.cpp
+    modules/admin/videos.cpp
+    modules/admin/locations.cpp
+    modules/admin/authors.cpp
+    modules/admin/tags.cpp
+    modules/admin/admins.cpp
+    modules/admin/users.cpp
+    modules/admin/groups.cpp
+    database.cpp
+    serverutil.cpp
     session.cpp
+    video.cpp
     videosession.cpp
 )
 
@@ -9,10 +24,8 @@ target_link_libraries(${back_lib_name} PUBLIC ${common_lib_name})
 
 set(target_name back)
 add_executable(${target_name}
-    database.cpp
     main.cpp
     server.cpp
-    video.cpp
 )
 
 target_link_libraries(${target_name} PRIVATE

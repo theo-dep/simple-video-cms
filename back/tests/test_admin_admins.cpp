@@ -1,7 +1,9 @@
-// Tests of the admin admins module of server.cpp:
-// admin_admin_list, admin_admin, admin_add_admin, admin_update_admin
-
 #include "server_test.hpp"
+
+#include <modules/admin/admins.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
 
 TEST_CASE("server::admin_admin_list")
 {

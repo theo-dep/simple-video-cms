@@ -38,7 +38,7 @@ forwarded to the page as `SW_LOG` messages (`front/console.js`).
 ## Videos and the video session
 
 Video requests need a server-side **video session** (`?session=`) and the server only accepts them when the `Referer` is the video
-page or `/sw.js` (`request_from_video` / `request_from_sw` in `back/server.cpp`). See `docs/video-session.md` for the server side.
+page or `/sw.js` (`request_from_video` / `request_from_sw` in `back/modules/video_user.cpp`). See `docs/video-session.md` for the server side.
 The worker's invariant: **the session lives only in transit, never in a cache**.
 
 - Cache keys drop `session` (`sessionlessCacheKey`) and cached playlists are rewritten without it (`playlistWithoutSession`).
