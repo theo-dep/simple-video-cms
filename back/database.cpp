@@ -209,7 +209,14 @@ bool Database::create_tables() const
     const std::vector table_names{ storage.table_names() };
 
     const std::vector versions{ database::backup<database::Version>(storage, table_names) };
-    if (table_names.empty() || (!versions.empty() && versions.back().value == database::current_version.value)) {
+    if (table_names.empty()) {
+        storage.sync_schema();
+        // store the version: a fresh database must not migrate on the next start
+        storage.replace(database::current_version);
+        return true;
+    }
+
+    if (versions.empty() || versions.back().value == database::current_version.value) {
         storage.sync_schema();
         return true;
     }
