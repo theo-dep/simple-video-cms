@@ -80,6 +80,10 @@ std::string filesystem::read_file(const std::filesystem::path& path)
 {
     // https://insanecoding.blogspot.com/2011/11/how-to-read-in-file-in-c.html
     std::ifstream file(path, std::ios::in | std::ios::binary | std::ios::ate);
+    if (!file) {
+        return {};
+    }
+
     const std::size_t file_length{ static_cast<std::size_t>(file.tellg()) };
     return read_file(path, 0, file_length);
 }

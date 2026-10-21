@@ -167,6 +167,11 @@ TEST_CASE("filesystem::read_file")
         CHECK(filesystem::read_file(path) == "0123456789");
     }
 
+    SECTION("returns empty for a missing file")
+    {
+        CHECK(filesystem::read_file(dir.path() / "missing").empty());
+    }
+
     SECTION("reads a slice from an offset")
     {
         CHECK(filesystem::read_file(path, 2, 3) == "234");
