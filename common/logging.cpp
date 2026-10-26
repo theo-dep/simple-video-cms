@@ -56,8 +56,8 @@ logging::debug<std::string>::debug(const std::string& message, const std::source
 #ifdef DEBUG_LOG
     info<std::string>{ message, location };
 #else
-    (void)message;
-    (void)location;
+    std::ignore = message;
+    std::ignore = location;
 #endif
 }
 
