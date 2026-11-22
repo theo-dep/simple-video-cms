@@ -54,3 +54,67 @@ front test:
     paths:
       - front-junit.xml
       - coverage/front/cobertura-coverage.xml
+
+# Playwright e2e suite (tests/e2e/) against a tunnelpp tunnel of the debug build.
+# Needs the GitLab variables TUNNELPP_TOKEN (tunnel auth), SUPER_ADMIN_PASSWORD and E2E_USER_PASSWORD
+# (fresh data dir per job: they become the seeded accounts' passwords through the first-connection flow,
+# see tests/e2e/README.md — the globalSetup seeds the deterministic dataset through the real API).
+e2e test:
+  image: $CONTAINER_CI_IMAGE
+  extends:
+    - .test-job
+    - .install-job
+    - .merge-rules
+    - .fetch-test-fixtures # test video fixtures from the generic packages registry into test-fixtures/
+  needs:
+    - job: debug build
+      artifacts: true
+  variables:
+    # Unique subdomain per job run: CI_JOB_ID is unique across pipelines, so two concurrent pipelines
+    # of the same MR never collide (the fixed `video` subdomain is used by the local/long-lived tunnels)
+    E2E_TUNNEL_SUBDOMAIN: e2e-$CI_JOB_ID
+    E2E_BASE_URL: https://e2e-$CI_JOB_ID.tunnel.ouyoka.dev
+    # The script below starts the back + tunnel itself; the Playwright globalSetup only waits for the URL
+    E2E_SKIP_SPAWN: '1'
+    # Seeding goes through the tunnel: multipart uploads and compressed responses work through the
+    # tunnelpp proxy since @theo-dep/tunnelpp 0.1.0-alpha.12 (tunnelpp issues #36 and #40)
+    E2E_SEED_BASE_URL: '$E2E_BASE_URL'
+  script:
+    # Browsers + system libs are baked into the CI image (container/ci.containerfile, PLAYWRIGHT_BROWSERS_PATH=/ms-playwright);
+    # this stays as a no-op safety net for images built before that
+    - npx playwright install --with-deps chromium firefox webkit
+    # dev service worker served by the debug back at /sw.js (same as `just build-dev-sw`)
+    - npx rollup -c front/rollup-sw-dev.config.js
+    # Fresh DATA_DIR per job: the e2e suite never touches a dev database
+    - export DATA_DIR="$(mktemp -d)"
+    - ./build/vcpkg/Debug/back > back-e2e.log 2>&1 &
+    - npx tunnelpp-client --server wss://tunnel.ouyoka.dev --token "$TUNNELPP_TOKEN" --local http://127.0.0.1:8080 --subdomain "$E2E_TUNNEL_SUBDOMAIN" > tunnel-e2e.log 2>&1 &
+    - |
+      node -e '
+      const url = process.env.E2E_BASE_URL + "/api/refresh";
+      (async () => {
+        for (let i = 0; i < 90; i++) {
+          try {
+            const r = await fetch(url);
+            if (r.status === 200 && Array.isArray((await r.json()).videos)) { console.log("tunnel ready:", process.env.E2E_BASE_URL); process.exit(0); }
+          } catch {}
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+        console.error("tunnel did not answer:", url);
+        process.exit(1);
+      })();
+      '
+      code=$?
+      if [ $code -ne 0 ]; then echo "--- tunnel-e2e.log ---"; cat tunnel-e2e.log; echo "--- back-e2e.log ---"; cat back-e2e.log; exit 1; fi
+    # reporters (list + junit@e2e-junit.xml + html) come from playwright.config.js
+    - npx playwright test
+  artifacts:
+    when: always
+    reports:
+      junit: e2e-junit.xml
+    paths:
+      - e2e-junit.xml
+      - playwright-report/
+      - test-results/
+      - tunnel-e2e.log
+      - back-e2e.log

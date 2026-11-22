@@ -9,6 +9,27 @@ start-dev: build-debug build-dev-sw
 start-tunnel:
 	@npx tunnelpp-client --server wss://tunnel.ouyoka.dev --token "$TUNNELPP_TOKEN" --local http://127.0.0.1:8080 --subdomain video
 
+# Download + verify the versioned test video fixtures (GitLab generic packages) into test-fixtures/.
+# Local: reads GITLAB_TOKEN from .env. CI: JOB-TOKEN via .gitlab-ci/fixtures.yml (.fetch-test-fixtures).
+fetch-test-fixtures:
+	@tests/scripts/fetch-test-fixtures.sh
+
+# usage: just upload-test-fixtures 1.0.0 (CI tier) | just upload-test-fixtures demo-1.0.0 (demo tier)
+# Builds the tar.gz from tests/scripts/test-fixtures-src/, updates the matching tests/scripts/test-fixtures*.env,
+# uploads it to the generic packages registry with GITLAB_TOKEN (.env).
+upload-test-fixtures version:
+	@tests/scripts/make-test-fixtures.sh {{version}}
+
+# E2E suite (Playwright, tests/e2e/) through the public tunnel https://video.tunnel.ouyoka.dev.
+# The Playwright globalSetup spawns the debug back + the tunnelpp client (token in .env) and tears them down.
+# Browsers: npx playwright install chromium firefox webkit. Super admin password: SUPER_ADMIN_PASSWORD env/.env.
+# Depends on fetch-test-fixtures: tests/e2e/seed.mjs uploads videos from test-fixtures/ (roles via manifest.json).
+e2e: fetch-test-fixtures
+	@npx playwright test
+
+e2e-headed:
+	@npx playwright test --headed
+
 build-debug: configure
 	@cmake --build --preset vcpkg-debug --target back
 

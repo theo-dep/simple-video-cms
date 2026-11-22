@@ -1,0 +1,6 @@
+# Hidden template for jobs that need the versioned test video fixtures (GitLab generic packages).
+# Usage: add `.fetch-test-fixtures` to `extends` — the before_script below downloads and verifies
+# the archive into test-fixtures/ with JOB-TOKEN (plain bash/curl, no `just`, no secrets here).
+.fetch-test-fixtures:
+  before_script:
+    - tests/scripts/fetch-test-fixtures.sh

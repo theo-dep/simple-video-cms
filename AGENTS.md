@@ -9,13 +9,25 @@ conflict, the `AGENTS.md` closest to the file wins. The rules below are inherite
 instead of repeating them (see the code style section of `common/AGENTS.md`: "Same rules as `back/AGENTS.md`").
 `docs/` pages are reference documentation (the why), not instructions.
 
-| Directory     | Content                                                                    | Instructions           |
-| ------------- | -------------------------------------------------------------------------- | ---------------------- |
-| `back/`       | HTTP server, database, video streaming                                     | `back/AGENTS.md`       |
-| `common/`     | C++ library shared by the server                                           | `common/AGENTS.md`     |
-| `.gitlab-ci/` | GitLab CI jobs (build, test, lint, deploy)                                 | `.gitlab-ci/AGENTS.md` |
-| `front/`      | Preact + htm web application (no JSX, no TypeScript)                       | `front/AGENTS.md`      |
-| `scripts/`    | Dev helper scripts: HLS conversion, icon generation, volume backup/restore | this file              |
+| Directory     | Content                                                                        | Instructions           |
+| ------------- | ------------------------------------------------------------------------------ | ---------------------- |
+| `back/`       | HTTP server, database, video streaming                                         | `back/AGENTS.md`       |
+| `common/`     | C++ library shared by the server                                               | `common/AGENTS.md`     |
+| `.gitlab-ci/` | GitLab CI jobs (build, test, lint, deploy)                                     | `.gitlab-ci/AGENTS.md` |
+| `front/`      | Preact + htm web application (no JSX, no TypeScript)                           | `front/AGENTS.md`      |
+| `scripts/`    | Dev helper scripts: HLS conversion, icon generation, volume backup/restore     | this file              |
+| `tests/`      | e2e suite (Playwright, `tests/e2e/`) + test fixture scripts (`tests/scripts/`) | this file              |
+
+## Commands
+
+| Goal                                                                             | Command                                                                                              |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Run all checks (back + front)                                                    | `just check`                                                                                         |
+| Front tests + lint                                                               | `just check-front`                                                                                   |
+| Back + `common/` tests                                                           | `just check-back`                                                                                    |
+| E2E tests (Playwright, `tests/e2e/`) through the public `video` tunnel           | `just e2e` (headed: `just e2e-headed`; fetches the video fixtures first, see `playwright.config.js`) |
+| Test video fixtures from the packages registry into `test-fixtures/`             | `just fetch-test-fixtures`                                                                           |
+| Build + upload new test video fixtures (`1.0.0` CI tier, `demo-1.0.0` demo tier) | `just upload-test-fixtures <version>`                                                                |
 
 ## Docs
 
@@ -72,6 +84,7 @@ instead of repeating them (see the code style section of `common/AGENTS.md`: "Sa
 - Front: `just test-front-coverage` (Vitest, v8 provider) measures `front/**/*.js` only — `front/tests/`, `sw.js` and the
   Rollup configs are excluded. Everything else is in scope, including `console.js` (console forward to the server).
   Target: 100 % — each test file should bring its tested module as close to 100 % as possible. Documentation is in `docs/coverage.md`.
-- Back and `common/`: measured in CI by the `back test` job (gcovr over `back/` and `common/`, tests, `build/` and
-  vcpkg excluded), published as the `back-coverage.xml` Cobertura artifact.
+- Back and `common/`: measured in CI by the `back test` job (clang source-based coverage, `llvm-cov` over `back/` and
+  `common/`, tests, `build/` and vcpkg excluded; the same job runs the tests under ASan/UBSan), published as the
+  `back-coverage.xml` Cobertura artifact.
 - Coverage has no blocking threshold: raising it is the work, not a gate.

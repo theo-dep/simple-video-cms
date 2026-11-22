@@ -54,3 +54,18 @@ RUN RT_DIR=/usr/lib/llvm-22/lib/clang/22/lib && \
         ln -sf "$f" "${RT_DIR}/x86_64-pc-linux-gnu/${base}"; \
     done
 
+# Playwright browsers for the `e2e test` job, baked so jobs neither download browsers nor run apt at
+# runtime. RUN executes as root, so `playwright install --with-deps` calls apt-get directly (no sudo).
+# The browsers are pinned to this repo's @playwright/test via package-lock.json.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+# WORKDIR is required: running npm in / triggers arborist's
+# "Tracker \"idealTree\" already exists" bug (npm/cli#7596).
+WORKDIR /opt/playwright-browsers
+COPY package.json package-lock.json ./
+COPY tests/scripts/install-playwright-browsers.sh /usr/local/bin/
+# One install per browser, each with retries (see the script): `--with-deps` runs
+# apt-get update internally, which fails on a mid-sync Ubuntu mirror.
+RUN npm ci --ignore-scripts && \
+    install-playwright-browsers.sh && \
+    rm -rf node_modules package.json package-lock.json
+
