@@ -15,6 +15,7 @@ This file inherits the root `AGENTS.md` rules (see Hierarchy there).
 | `common/` tests (also built)  | `just test-common` (see `common/AGENTS.md`)     |
 | Debug build of the server     | `just build-debug`                              |
 | Run the dev server (port 8080)| `just start-dev`                                |
+| Expose the dev server on https://video.tunnel.ouyoka.dev | `just start-tunnel` (alongside a running server, token in `.env` as `TUNNELPP_TOKEN`) |
 | clang-tidy on changed files (warnings are errors) | `clang-tidy-22 -p build/lint back/foo.cpp` |
 | clang-tidy on everything (CI lint build, very slow) | `just cpplint`                         |
 | Format changed files          | `clang-format -i back/foo.cpp back/foo.h`         |

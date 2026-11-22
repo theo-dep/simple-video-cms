@@ -8,20 +8,20 @@ what must be checked in the next pipeline.
 
 ## Files
 
-| File                      | Content                                                                                                                                  |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `common.yml`              | Shared templates: runner tags (`.dev-tags`), rules (`.merge-rules`, `.deploy-rules`, `.tag-rules`), vcpkg + npm install (`.install-job`) |
-| `.pre.yml`                | `build ci image`: builds `container/ci.containerfile` (clang 22, clang-tidy, gcovr, mono) as `$CONTAINER_CI_IMAGE`                       |
-| `build.yml`               | `debug build` (tests + coverage, artifacts reused by `back test`), `release build` (`dist/` + front bundle)                              |
-| `docker.yml`              | `.docker-job` (docker-in-docker, registry login), `docker build` of `container/Containerfile` from `dist/`                               |
-| `test.yml`                | `back test` (Catch2 JUnit + gcovr coverage), `front test` (Vitest JUnit + v8 coverage)                                                   |
-| `lint.yml`                | `back lint` (clang-tidy through the `lint` preset), `front lint` (ESLint)                                                                |
-| `deploy.yml`              | review app per MR, release image tagging, pre-production (default branch), production (manual, on tag)                                   |
-| `vcpkg-asset-provider.sh` | vcpkg asset cache in the GitLab generic package registry (download once, then reuse)                                                     |
+| File                      | Content                                                                                                                                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `common.yml`              | Shared templates: runner tags (`.dev-tags`), rules (`.merge-rules`, `.deploy-rules`, `.tag-rules`), vcpkg + npm install (`.install-job`)                                                   |
+| `.pre.yml`                | `build ci image`: builds `container/ci.containerfile` (clang 22, clang-tidy, gcovr, mono) as `$CONTAINER_CI_IMAGE`                                                                         |
+| `build.yml`               | `debug build` (tests + coverage, artifacts reused by `back test`), `release build` (`dist/` + front bundle)                                                                                |
+| `docker.yml`              | `.docker-job` (docker-in-docker, registry login), `docker build` of `container/Containerfile` from `dist/`, `docker tunnelpp build` of `container/tunnel.containerfile` from the repo root |
+| `test.yml`                | `back test` (Catch2 JUnit + gcovr coverage), `front test` (Vitest JUnit + v8 coverage)                                                                                                     |
+| `lint.yml`                | `back lint` (clang-tidy through the `lint` preset), `front lint` (ESLint)                                                                                                                  |
+| `deploy.yml`              | review app per MR (container + tunnelpp client, at a random `tunnel.ouyoka.dev` subdomain), release image tagging, pre-production (default branch), production (manual, on tag)            |
+| `vcpkg-asset-provider.sh` | vcpkg asset cache in the GitLab generic package registry (download once, then reuse)                                                                                                       |
 
 ## When jobs run
 
-- Merge request pipelines (`.merge-rules`): CI image, builds, docker build, tests, lints, review app.
+- Merge request pipelines (`.merge-rules`): CI image, builds, docker builds, tests, lints, review app.
 - Default branch (`.deploy-rules`): CI image, release build, docker build, release image, deploy pre-production.
 - Tags (`.tag-rules`, manual): deploy production.
 - vcpkg binaries are cached in the project NuGet registry (`VCPKG_BINARY_SOURCES`), sources through the asset script:
@@ -48,7 +48,7 @@ what must be checked in the next pipeline.
   and artifact `paths` consistent when adding a test binary.
 - The CI image tag (`ci:clang-22` in `/.gitlab-ci.yml`) names the toolchain: change it together with the compiler version
   in `container/ci.containerfile` and `CMakePresets.json`.
-- Never write secrets in these files: tokens come from GitLab variables (`CI_JOB_TOKEN`, `CI_REGISTRY_PASSWORD`, ...).
+- Never write secrets in these files: tokens come from GitLab variables (`CI_JOB_TOKEN`, `CI_REGISTRY_PASSWORD`, `TUNNELPP_TOKEN` for the review app tunnel, ...).
 
 ## Do not (without asking)
 

@@ -16,19 +16,31 @@ deploy review:
   variables:
     GIT_STRATEGY: none
     CONTAINER_NAME: review-$CI_COMMIT_REF_SLUG
-  before_script:
-    - !reference [.docker-job, before_script]
-    - apk add --no-cache curl
+    NETWORK_NAME: review-$CI_COMMIT_REF_SLUG
+    TUNNEL_NAME: review-$CI_COMMIT_REF_SLUG-tunnel
   script:
     - docker pull $CONTAINER_TEST_IMAGE
-    - docker rm -f "$CONTAINER_NAME" || true
-    - docker run -d --init --name "$CONTAINER_NAME" -P $CONTAINER_TEST_IMAGE
-    - 'export PORT=$(docker port "$CONTAINER_NAME" 8080/tcp | cut -d: -f2)'
-    - export HOST=$(curl -4 ifconfig.me)
-    - echo "Deployed on http://$HOST:$PORT"
+    - docker rm -f "$TUNNEL_NAME" "$CONTAINER_NAME" || true
+    - docker network create "$NETWORK_NAME" || true
+    - docker run -d --init --name "$CONTAINER_NAME" --network "$NETWORK_NAME" $CONTAINER_TEST_IMAGE
+    - |
+      docker pull $CONTAINER_TUNNEL_IMAGE
+      docker run -d --init --name "$TUNNEL_NAME" --network "$NETWORK_NAME" $CONTAINER_TUNNEL_IMAGE --server wss://tunnel.ouyoka.dev --token "$TUNNELPP_TOKEN" --local "http://$CONTAINER_NAME:8080"
+      for i in $(seq 1 60); do
+        TUNNEL_URL=$(docker logs "$TUNNEL_NAME" 2>&1 | grep -oE 'https://[^ ]+' | head -n1)
+        [ -n "$TUNNEL_URL" ] && break
+        sleep 1
+      done
+      if [ -z "$TUNNEL_URL" ]; then
+        docker logs "$TUNNEL_NAME"
+        echo "the tunnelpp client did not report a public URL"
+        exit 1
+      fi
+      export TUNNEL_URL
+      echo "Tunnel ready on $TUNNEL_URL"
   environment:
     name: review/$CI_COMMIT_REF_NAME
-    url: http://$HOST:$PORT
+    url: $TUNNEL_URL
     on_stop: stop review
     auto_stop_in: 1 week
 
@@ -41,9 +53,12 @@ stop review:
   variables:
     GIT_STRATEGY: none
     CONTAINER_NAME: review-$CI_COMMIT_REF_SLUG
+    NETWORK_NAME: review-$CI_COMMIT_REF_SLUG
+    TUNNEL_NAME: review-$CI_COMMIT_REF_SLUG-tunnel
   script:
-    - docker rm -f "$CONTAINER_NAME" || true
-    - docker rmi $CONTAINER_TEST_IMAGE || true
+    - docker rm -f "$TUNNEL_NAME" "$CONTAINER_NAME" || true
+    - docker network rm "$NETWORK_NAME" || true
+    - docker rmi $CONTAINER_TEST_IMAGE $CONTAINER_TUNNEL_IMAGE || true
   environment:
     name: review/$CI_COMMIT_REF_NAME
     action: stop

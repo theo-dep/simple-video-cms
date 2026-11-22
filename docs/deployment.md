@@ -11,7 +11,7 @@ A release is a single directory, `dist/`, run as-is:
   linked** `back` binary (`add_link_options(-static)` in `CMakeLists.txt`) into `dist/`.
 - `npx rollup -c front/rollup.config.js` writes the front bundle (hashed files, `index.html`, `sw.js`, `manifest.json`, icons)
   into the same `dist/`.
-- `just start-prod` does both, then runs `./dist/back`.
+- `just start-prod` builds the first two points, then runs `./dist/back`.
 
 In Release the server serves the front from its **current directory** (`bundle_dir = current_path()` in `back/server.cpp`), and
 `main.cpp` sets the current directory to the binary's directory. So the binary and the bundle must sit side by side. In Debug it
@@ -47,23 +47,28 @@ In the container this is `/server/data`, mounted as the `data` volume in `contai
 - `container/Containerfile`: `FROM scratch`, copies the build context to `/server/`, exposes 8080, runs `/server/back`. It works only
   because the binary is static. The build context is `dist/`: `docker build -f container/Containerfile -t ... dist`.
 - `container/ci.containerfile`: CI build image (Ubuntu 26.04, clang 22, clang-tidy, gcovr, mono for vcpkg's NuGet cache, npm).
+- `container/tunnel.containerfile`: review app tunnel client image. Single stage on Ubuntu 26.04: apt `npm`, then `npm ci --ignore-scripts` from `package.json` + `package-lock.json` (the tunnelpp version is pinned there). Scripts are skipped because the project `postinstall` needs `front/`; the `@theo-dep/tunnelpp` binary download is run manually instead, and the client is moved to `/usr/local/bin`. The binary is dynamically linked to glibc/libstdc++, hence the non-scratch base.
 - `container/compose.yml`: one `server` service, port 8080, `data` volume.
 
 ## CI pipeline (`.gitlab-ci.yml`, `.gitlab-ci/*.yml`)
 
 Stages: `.pre` → `build` → `test` → `lint` → `review` → `deploy`.
 
-| Trigger        | Jobs                                                                                                                          |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Merge request  | build CI image, debug build (tests + coverage), release build, docker build, back/front tests, back/front lint, review deploy |
-| Default branch | build CI image, release build, docker build, `docker release image`, `deploy preprod`                                         |
-| Tag (manual)   | `deploy production`                                                                                                           |
+| Trigger        | Jobs                                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Merge request  | build CI image, debug build (tests + coverage), release build, docker builds, back/front tests, back/front lint, review deploy |
+| Default branch | build CI image, release build, docker build, `docker release image`, `deploy preprod`                                          |
+| Tag (manual)   | `deploy production`                                                                                                            |
 
 - Every C++ job uses the CI image `$CONTAINER_CI_IMAGE` (`ci:clang-22`), rebuilt in `.pre`.
 - vcpkg binaries are cached in the GitLab NuGet registry, downloaded sources in the generic package registry
   (`.gitlab-ci/vcpkg-asset-provider.sh`), so a CI build does not recompile FFmpeg every time.
-- `docker build` pushes `$CONTAINER_TEST_IMAGE` (tag = branch slug). Review apps run it with a random port, stopped manually or
-  after one week.
+- `docker build` pushes `$CONTAINER_TEST_IMAGE` (tag = branch slug). `docker tunnelpp build` pushes `$CONTAINER_TUNNEL_IMAGE`
+  (the `tunnelpp-client` image, built from the repository root, see `container/tunnel.containerfile`). Review apps run the app
+  image on a dedicated docker network and, through a [tunnelpp](https://github.com/theo-dep/tunnelpp) client container on the
+  same network, expose it at a random `tunnel.ouyoka.dev` subdomain (the URL reported by the client becomes the GitLab
+  environment URL). The token comes from the `TUNNELPP_TOKEN` GitLab variable, never from this repository. Apps are stopped
+  manually or after one week; the client picks a new random subdomain on each deploy and reconnection.
 - `docker release image` retags it as the commit SHA and `latest`. Pre-production and production are deployed with
   `docker compose` from a separate configuration repository (`simple-video-cms-vietvodao-configuration`); production retags
   the SHA image with the git tag.

@@ -1,8 +1,13 @@
+set dotenv-load
+
 start-prod: build-back build-front
 	@./dist/back
 
 start-dev: build-debug build-dev-sw
 	@./build/vcpkg/Debug/back
+
+start-tunnel:
+	@npx tunnelpp-client --server wss://tunnel.ouyoka.dev --token "$TUNNELPP_TOKEN" --local http://127.0.0.1:8080 --subdomain video
 
 build-debug: configure
 	@cmake --build --preset vcpkg-debug --target back
