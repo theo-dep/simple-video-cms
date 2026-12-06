@@ -28,30 +28,45 @@ namespace server
     {
     }
 
-    const std::map<std::string, StaticFile>& FrontBundle::files() const
-    {
 #ifdef _DEBUG
+    std::map<std::string, StaticFile> FrontBundle::files() const
+    {
+        const std::scoped_lock lock{ _mutex };
         // dev reload: re-read the bundle directory on every call
         _files = scan_files();
-#endif
+        return _files;
+    }
+
+    std::string FrontBundle::manifest() const
+    {
+        const std::scoped_lock lock{ _mutex };
+        _manifest = read_manifest();
+        return _manifest;
+    }
+
+    std::string FrontBundle::index() const
+    {
+        const std::scoped_lock lock{ _mutex };
+        _index = read_index();
+        return _index;
+    }
+#else
+    const std::map<std::string, StaticFile>& FrontBundle::files() const
+    {
+        // release: immutable since construction, no lock needed
         return _files;
     }
 
     const std::string& FrontBundle::manifest() const
     {
-#ifdef _DEBUG
-        _manifest = read_manifest();
-#endif
         return _manifest;
     }
 
     const std::string& FrontBundle::index() const
     {
-#ifdef _DEBUG
-        _index = read_index();
-#endif
         return _index;
     }
+#endif
 
     std::map<std::string, StaticFile> FrontBundle::scan_files() const
     {
@@ -122,6 +137,7 @@ void server::video(const httplib::Request& req, httplib::Response& res, const Fr
 
 void server::static_file(const httplib::Request& req, httplib::Response& res, const FrontBundle& bundle)
 {
+    // const ref: no copy in release; in debug the accessor returns a copy whose lifetime is extended
     const std::map<std::string, StaticFile>& files{ bundle.files() };
     const auto bundle_file_it{ files.find(req.path) };
     if (bundle_file_it == files.end()) {

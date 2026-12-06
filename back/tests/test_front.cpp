@@ -12,6 +12,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include <atomic>
+#include <thread>
+#include <vector>
+
 TEST_CASE("server::is_bot")
 {
     SECTION("detects social media bots")
@@ -168,6 +172,33 @@ TEST_CASE("server::FrontBundle")
         REQUIRE(res.status == httplib::StatusCode::NotFound_404);
 #endif
     }
+}
+
+// Debug builds re-scan the bundle directory on every accessor call: concurrent requests must not race
+// on the shared members (that was a "double free or corruption" under parallel static file requests).
+TEST_CASE("server::FrontBundle concurrent accessors")
+{
+    st::TestBundle bundle;
+    constexpr int thread_count{ 8 };
+    constexpr int iterations{ 200 };
+
+    std::atomic<int> mismatches{ 0 };
+    std::vector<std::thread> threads;
+    threads.reserve(thread_count);
+    for (int t = 0; t < thread_count; ++t) {
+        threads.emplace_back([&bundle, &mismatches] {
+            for (int i = 0; i < iterations; ++i) {
+                if (bundle.bundle().files().size() < 4 || bundle.bundle().manifest().empty() || bundle.bundle().index().empty()) {
+                    ++mismatches;
+                }
+            }
+        });
+    }
+    for (std::thread& thread : threads) {
+        thread.join();
+    }
+
+    REQUIRE(mismatches == 0);
 }
 
 TEST_CASE("server::sw")
