@@ -71,6 +71,12 @@ Stages: `.pre` → `build` → `test` → `lint` → `review` → `deploy`.
   same network, expose it at a random `tunnel.ouyoka.dev` subdomain (the URL reported by the client becomes the GitLab
   environment URL). The token comes from the `TUNNELPP_TOKEN` GitLab variable, never from this repository. Apps are stopped
   manually or after one week; the client picks a new random subdomain on each deploy and reconnection.
+- The review app is seeded with a demo database at every deploy: its `data` lives in a named docker volume (dropped on redeploy
+  and on `stop review`) and is populated from the `demo-1.0.0` video fixtures package through the real API
+  (`tests/scripts/seed-demo-app.sh` + `tests/e2e/seed-demo.mjs`, run in a one-off CI image container on the review network —
+  seeding the 6 CC-BY clips takes a few seconds, no packaged database needed). Result: 6 videos (5 public, 1 restricted to the
+  demo user), super admin and demo user with the passwords of the `SUPER_ADMIN_PASSWORD` / `E2E_USER_PASSWORD` GitLab
+  variables (the same credentials as the e2e suite).
 - `docker release image` retags it as the commit SHA and `latest`. Pre-production and production are deployed with
   `docker compose` from a separate configuration repository (`simple-video-cms-vietvodao-configuration`); production retags
   the SHA image with the git tag.

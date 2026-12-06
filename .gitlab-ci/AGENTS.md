@@ -8,17 +8,17 @@ what must be checked in the next pipeline.
 
 ## Files
 
-| File                      | Content                                                                                                                                                                                    |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `common.yml`              | Shared templates: runner tags (`.dev-tags`), rules (`.merge-rules`, `.deploy-rules`, `.tag-rules`), vcpkg + npm install (`.install-job`)                                                   |
-| `.pre.yml`                | `build ci image`: builds `container/ci.containerfile` (clang 22, clang-tidy, gcovr, mono) as `$CONTAINER_CI_IMAGE`                                                                         |
-| `build.yml`               | `debug build` (tests + coverage, artifacts reused by `back test`), `release build` (`dist/` + front bundle)                                                                                |
-| `docker.yml`              | `.docker-job` (docker-in-docker, registry login), `docker build` of `container/Containerfile` from `dist/`, `docker tunnelpp build` of `container/tunnel.containerfile` from the repo root |
-| `test.yml`                | `back test` (Catch2 JUnit + gcovr coverage), `front test` (Vitest JUnit + v8 coverage), `e2e test` (Playwright on chromium/firefox/webkit through a random tunnelpp subdomain)             |
-| `fixtures.yml`            | `.fetch-test-fixtures`: hidden template, before_script downloads the versioned test video fixtures from the generic packages registry into `test-fixtures/` (JOB-TOKEN)                    |
-| `lint.yml`                | `back lint` (clang-tidy through the `lint` preset), `front lint` (ESLint)                                                                                                                  |
-| `deploy.yml`              | review app per MR (container + tunnelpp client, at a random `tunnel.ouyoka.dev` subdomain), release image tagging, pre-production (default branch), production (manual, on tag)            |
-| `vcpkg-asset-provider.sh` | vcpkg asset cache in the GitLab generic package registry (download once, then reuse)                                                                                                       |
+| File                      | Content                                                                                                                                                                                                                                                              |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `common.yml`              | Shared templates: runner tags (`.dev-tags`), rules (`.merge-rules`, `.deploy-rules`, `.tag-rules`), vcpkg + npm install (`.install-job`)                                                                                                                             |
+| `.pre.yml`                | `build ci image`: builds `container/ci.containerfile` (clang 22, clang-tidy, gcovr, mono) as `$CONTAINER_CI_IMAGE`                                                                                                                                                   |
+| `build.yml`               | `debug build` (tests + coverage, artifacts reused by `back test`), `release build` (`dist/` + front bundle)                                                                                                                                                          |
+| `docker.yml`              | `.docker-job` (docker-in-docker, registry login), `docker build` of `container/Containerfile` from `dist/`, `docker tunnelpp build` of `container/tunnel.containerfile` from the repo root                                                                           |
+| `test.yml`                | `back test` (Catch2 JUnit + gcovr coverage), `front test` (Vitest JUnit + v8 coverage), `e2e test` (Playwright on chromium/firefox/webkit through a random tunnelpp subdomain)                                                                                       |
+| `fixtures.yml`            | `.fetch-test-fixtures`: hidden template, before_script downloads the versioned test video fixtures from the generic packages registry into `test-fixtures/` (JOB-TOKEN)                                                                                              |
+| `lint.yml`                | `back lint` (clang-tidy through the `lint` preset), `front lint` (ESLint)                                                                                                                                                                                            |
+| `deploy.yml`              | review app per MR (container + tunnelpp client, at a random `tunnel.ouyoka.dev` subdomain, database seeded with the `demo-1.0.0` fixtures via `tests/scripts/seed-demo-app.sh`), release image tagging, pre-production (default branch), production (manual, on tag) |
+| `vcpkg-asset-provider.sh` | vcpkg asset cache in the GitLab generic package registry (download once, then reuse)                                                                                                                                                                                 |
 
 ## When jobs run
 
@@ -30,15 +30,16 @@ what must be checked in the next pipeline.
 
 ## Local equivalents
 
-| CI job                      | Local command                                     |
-| --------------------------- | ------------------------------------------------- |
-| `debug build` + `back test` | `just check-back`                                 |
-| `front test`                | `just test-front-coverage`                        |
-| `front lint`                | `just eslint`                                     |
-| `e2e test`                  | `just e2e`                                        |
-| `back lint`                 | `just cpplint` (slow)                             |
-| `release build`             | `just build-back && just build-front`             |
-| YAML format                 | `npx prettier --check .gitlab-ci.yml .gitlab-ci/` |
+| CI job                      | Local command                                                                                   |
+| --------------------------- | ----------------------------------------------------------------------------------------------- |
+| `debug build` + `back test` | `just check-back`                                                                               |
+| `front test`                | `just test-front-coverage`                                                                      |
+| `front lint`                | `just eslint`                                                                                   |
+| `e2e test`                  | `just e2e`                                                                                      |
+| `deploy review` seed        | `E2E_SEED_BASE_URL=http://127.0.0.1:8080 tests/scripts/seed-demo-app.sh` (against a local back) |
+| `back lint`                 | `just cpplint` (slow)                                                                           |
+| `release build`             | `just build-back && just build-front`                                                           |
+| YAML format                 | `npx prettier --check .gitlab-ci.yml .gitlab-ci/`                                               |
 
 ## Rules
 
