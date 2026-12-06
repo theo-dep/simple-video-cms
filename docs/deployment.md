@@ -35,7 +35,9 @@ In the container this is `/server/data`, mounted as the `data` volume in `contai
 ## Configuration
 
 - Runtime: environment variables read once at startup in `back/env.h` (`WEBSITE_NAME`, `SHORT_WEBSITE_NAME`, `BACK_HOST`,
-  `BACK_PORT`, `SUPER_ADMIN_USERNAME`). The super admin is created at startup if missing.
+  `BACK_PORT`, `SUPER_ADMIN_USERNAME`, `DATA_DIR`: the data directory — database, videos,
+  thumbnails, logs; default `data` next to the back binary, relative paths resolve against it; the e2e suite points it
+  at a fresh temporary directory so tests never touch a dev database). The super admin is created at startup if missing.
 - Build time: in Release, cookies are `__Host-` prefixed and `Secure` (`common/cookie.cpp`), so login requires HTTPS.
   `-DNO_SECURE=ON` removes both, to test a release build over plain HTTP (e.g. from a phone on the LAN). Never ship it.
 - TLS is not handled by the server: it listens in plain HTTP; HTTPS is provided by the reverse proxy in front of it,

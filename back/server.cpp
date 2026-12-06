@@ -36,7 +36,8 @@ namespace server
 
 int server::start()
 {
-    const std::filesystem::path database_file{ filesystem::data_path() / "video.db" };
+    const std::filesystem::path data_path{ filesystem::data_path(env::data_dir) };
+    const std::filesystem::path database_file{ data_path / "video.db" };
     static const FileStore file_store;
     const Database db(database_file, file_store);
     if (!db.create_tables()) {
@@ -80,7 +81,7 @@ int server::start()
     // init after added both functions to cleanup expired sessions
     session.init_from_map(db.session_list());
 
-    const std::filesystem::path logs_path{ filesystem::logs_path() / "front.log" };
+    const std::filesystem::path logs_path{ filesystem::logs_path(data_path) / "front.log" };
     logging::Logger front_logger;
     front_logger.open(logs_path);
 

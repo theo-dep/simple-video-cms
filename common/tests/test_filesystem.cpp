@@ -42,16 +42,27 @@ TEST_CASE("filesystem::set_current_path")
 
 TEST_CASE("filesystem::data_path")
 {
-    const std::filesystem::path origin{ std::filesystem::current_path() };
-    const st::TempDir dir;
-    std::filesystem::current_path(dir.path());
+    const std::filesystem::path base{ "/srv/app" };
 
-    // data_path and logs_path are statics initialized on the first call:
-    // the current path is read once, then pinned for the whole process
-    CHECK(filesystem::data_path() == dir.path() / "data");
-    CHECK(filesystem::logs_path() == dir.path() / "data" / "logs");
+    SECTION("the default data dir is next to the binary")
+    {
+        CHECK(filesystem::data_path("data", base) == base / "data");
+    }
 
-    std::filesystem::current_path(origin);
+    SECTION("a relative data dir is resolved against the base directory")
+    {
+        CHECK(filesystem::data_path("store", base) == base / "store");
+    }
+
+    SECTION("an absolute data dir is used as-is")
+    {
+        CHECK(filesystem::data_path("/var/lib/simple-video-cms", base) == std::filesystem::path{ "/var/lib/simple-video-cms" });
+    }
+}
+
+TEST_CASE("filesystem::logs_path")
+{
+    CHECK(filesystem::logs_path("/srv/app/data") == std::filesystem::path{ "/srv/app/data/logs" });
 }
 
 TEST_CASE("filesystem::create")

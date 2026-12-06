@@ -9,16 +9,15 @@ void filesystem::set_current_path(std::span<const char*> args)
     std::filesystem::current_path(std::filesystem::path(args.at(0)).parent_path());
 }
 
-const std::filesystem::path& filesystem::data_path()
+std::filesystem::path filesystem::data_path(const std::string& data_dir, const std::filesystem::path& base)
 {
-    static const std::filesystem::path data_path{ std::filesystem::current_path() / "data" };
-    return data_path;
+    const std::filesystem::path dir{ data_dir };
+    return dir.is_absolute() ? dir : base / dir;
 }
 
-const std::filesystem::path& filesystem::logs_path()
+std::filesystem::path filesystem::logs_path(const std::filesystem::path& data_dir)
 {
-    static const std::filesystem::path logs_path{ data_path() / "logs" };
-    return logs_path;
+    return data_dir / "logs";
 }
 
 bool filesystem::create(const std::filesystem::path& path)

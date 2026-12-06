@@ -8,8 +8,8 @@ namespace filesystem
 {
     void set_current_path(std::span<const char*> args);
 
-    const std::filesystem::path& data_path();
-    const std::filesystem::path& logs_path();
+    std::filesystem::path data_path(const std::string& data_dir, const std::filesystem::path& base = std::filesystem::current_path());
+    std::filesystem::path logs_path(const std::filesystem::path& data_dir);
 
     bool create(const std::filesystem::path& path);
     bool remove(const std::filesystem::path& path);
