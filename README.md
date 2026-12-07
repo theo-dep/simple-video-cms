@@ -23,6 +23,8 @@ And Node.js dependencies:
 npm install
 ```
 
+Install the git hooks with `pre-commit install` so every commit is checked automatically (prettier, eslint, clang-format).
+
 Then build (zlib, libpng, ffmpeg and back server):
 
 ```bash
