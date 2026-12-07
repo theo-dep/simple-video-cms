@@ -397,6 +397,12 @@ Diagnosis loops with no progress are worse than admitting a local limit. Apply t
 - **Lint-backend swap**: do not silently fall back from glci to glab or vice versa to "try again". `verify.sh` chose one backend; if it failed, surface and stop.
 - **Five-Bash-call rule**: if you've made five Bash calls trying to fix a verification problem without changing the YAML, you are flailing. Stop and ask the user what they want to do next.
 
+## Schema gotchas (learned the hard way — do not re-derive)
+
+1. **Never invent a keyword. `cache:exclude` does NOT exist.** Only `artifacts:exclude` exists (`exclude` under `artifacts:`). The valid `cache:` sub-keys are exactly: `key`, `paths`, `policy`, `untracked`, `when`, `fallback_keys`. Adding `exclude` under `cache:` fails schema validation with `cache config contains unknown keys: exclude`. The feature request is still open (gitlab-org/gitlab#220017). To keep a directory out of a cache: delete it in the job's `script` before the cache upload (the runner archives the cache after `script` runs), or point the tool's output outside the cached path (e.g. vcpkg's `VCPKG_INSTALLED_DIR`). When unsure whether a keyword exists, check `docs.gitlab.com/ci/yaml/` before writing it — do not write it and wait for the linter.
+
+2. **`extends` merge semantics: maps deep-merge, arrays are replaced.** Hashes (`cache:`, `variables:`, `rules:`, `artifacts:`) merge recursively across `extends` parents. Arrays (`script:`, `before_script:`) do NOT merge — the last parent in the `extends:` list wins and silently discards the others. If two hidden templates both define `before_script:`, a job extending both must compose them explicitly: `before_script: [!reference [.tpl-a, before_script], !reference [.tpl-b, before_script]]`. Before writing a job that extends multiple templates, grep every template for `script:`/`before_script:` and check for collisions. This repo already uses the `!reference` composition pattern in `.install-job` and `review.yml` — follow it.
+
 ---
 
 # Project-specific conventions (simple-video-cms)

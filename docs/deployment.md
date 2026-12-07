@@ -48,7 +48,7 @@ In the container this is `/server/data`, mounted as the `data` volume in `contai
 
 - `container/Containerfile`: `FROM scratch`, copies the build context to `/server/`, exposes 8080, runs `/server/back`. It works only
   because the binary is static. The build context is `dist/`: `docker build -f container/Containerfile -t ... dist`.
-- `container/ci.containerfile`: CI build image (Ubuntu 26.04, clang 22, clang-tidy, gcovr, mono for vcpkg's NuGet cache, npm).
+- `container/ci.containerfile`: CI build image (Ubuntu 26.04, clang 22, clang-tidy, llvm 22, mono for vcpkg's NuGet cache, npm).
 - `container/tunnel.containerfile`: review app tunnel client image. Single stage on Ubuntu 26.04: apt `npm`, then `npm ci --ignore-scripts` from `package.json` + `package-lock.json` (the tunnelpp version is pinned there). Scripts are skipped because the project `postinstall` needs `front/`; the `@theo-dep/tunnelpp` binary download is run manually instead, and the client is moved to `/usr/local/bin`. The binary is dynamically linked to glibc/libstdc++, hence the non-scratch base.
 - `container/compose.yml`: one `server` service, port 8080, `data` volume.
 

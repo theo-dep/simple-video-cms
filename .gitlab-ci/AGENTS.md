@@ -11,10 +11,10 @@ what must be checked in the next pipeline.
 | File                      | Content                                                                                                                                                                                                                                                                           |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `common.yml`              | Shared templates: runner tags (`.dev-tags`), rules (`.merge-rules`, `.deploy-rules`, `.tag-rules`), vcpkg + npm install (`.install-job`)                                                                                                                                          |
-| `.pre.yml`                | `build ci image`: builds `container/ci.containerfile` (clang 22, clang-tidy, gcovr, mono) as `$CONTAINER_CI_IMAGE`                                                                                                                                                                |
-| `build.yml`               | `debug build` (tests + coverage, artifacts reused by `back test`), `release build` (`dist/` + front bundle)                                                                                                                                                                       |
+| `.pre.yml`                | `build ci image`: builds `container/ci.containerfile` (clang 22, clang-tidy, llvm 22, mono) as `$CONTAINER_CI_IMAGE`                                                                                                                                                              |
+| `build.yml`               | `debug build` (debug binaries shared via cache), `release build` (`dist/` + front bundle)                                                                                                                                                                                         |
 | `docker.yml`              | `.docker-job` (docker-in-docker, registry login), `docker build` of `container/Containerfile` from `dist/`, `docker tunnelpp build` of `container/tunnel.containerfile` from the repo root                                                                                        |
-| `test.yml`                | `back test` (Catch2 JUnit + gcovr coverage), `front test` (Vitest JUnit + v8 coverage), `e2e test` (Playwright on chromium/firefox/webkit through a random tunnelpp subdomain)                                                                                                    |
+| `test.yml`                | `back test` (Catch2 JUnit + ASan/UBSan + clang source-based coverage via llvm-cov), `front test` (Vitest JUnit + v8 coverage), `e2e test` (Playwright on chromium/firefox/webkit through a random tunnelpp subdomain)                                                             |
 | `fixtures.yml`            | `.fetch-test-fixtures`: hidden template, before_script downloads the versioned test video fixtures from the generic packages registry into `test-fixtures/` (JOB-TOKEN)                                                                                                           |
 | `lint.yml`                | `back lint` (clang-tidy through the `lint` preset), `front lint` (ESLint)                                                                                                                                                                                                         |
 | `review.yml`              | review app per MR (`deploy review` + `stop review`: container + tunnelpp client, at a random `tunnel.ouyoka.dev` subdomain, database seeded with the `demo-1.0.0` fixtures via `tests/scripts/seed-demo-app.sh`); `needs` the docker jobs so it starts in parallel with the tests |
@@ -48,8 +48,10 @@ what must be checked in the next pipeline.
 - Keep the job commands in sync with the `Justfile` and `CMakePresets.json`: a renamed target or preset must be changed in both.
   The `front test` coverage flags must match `just test-front-coverage` (same include/exclude); there is no `just` in the CI
   image, so the flags are duplicated on purpose.
-- `back test` runs the binaries from the `debug build` artifacts (`build/vcpkg/Debug/`): keep `needs`, `BUILD_TARGETS`
-  and artifact `paths` consistent when adding a test binary.
+- `debug build` builds only the shared libs (`common`, `back_common`) and pushes `build/vcpkg/` to the cache
+  (keyed on `$CI_COMMIT_SHA`). `back test` and `e2e test` pull that cache and only link their own executables
+  (`back_tests`/`common_tests` / `back`) — the libs are compiled once, executables with coverage+ASan symbols
+  stay out of the cache. Keep `BUILD_TARGETS` consistent when adding a target.
 - The CI image tag (`ci:clang-22` in `/.gitlab-ci.yml`) names the toolchain: change it together with the compiler version
   in `container/ci.containerfile` and `CMakePresets.json`.
 - Never write secrets in these files: tokens come from GitLab variables (`CI_JOB_TOKEN`, `CI_REGISTRY_PASSWORD`, `TUNNELPP_TOKEN` for the review app tunnel, ...).

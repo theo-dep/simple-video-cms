@@ -8,13 +8,13 @@ user-invocable: true
 
 ## Project test stack
 
-| Layer                 | Tool                                 | Command                                                                         |
-| --------------------- | ------------------------------------ | ------------------------------------------------------------------------------- |
-| Back + common (C++26) | Catch2 v3                            | `just check-back` / `just test-back 'pattern*'` / `just test-common 'pattern*'` |
-| Front (Preact + htm)  | Vitest + jsdom + Testing Library     | `just check-front` / `just test-front login` / `just test-front-watch`          |
-| E2E                   | Playwright (chromium/firefox/webkit) | `just e2e` / `just e2e-headed`                                                  |
-| Front coverage        | Vitest v8                            | `just test-front-coverage`                                                      |
-| Back coverage         | gcovr (CI only)                      | CI `back test` job → `back-coverage.xml`                                        |
+| Layer                 | Tool                                   | Command                                                                         |
+| --------------------- | -------------------------------------- | ------------------------------------------------------------------------------- |
+| Back + common (C++26) | Catch2 v3                              | `just check-back` / `just test-back 'pattern*'` / `just test-common 'pattern*'` |
+| Front (Preact + htm)  | Vitest + jsdom + Testing Library       | `just check-front` / `just test-front login` / `just test-front-watch`          |
+| E2E                   | Playwright (chromium/firefox/webkit)   | `just e2e` / `just e2e-headed`                                                  |
+| Front coverage        | Vitest v8                              | `just test-front-coverage`                                                      |
+| Back coverage         | clang source-based, llvm-cov (CI only) | CI `back test` job → `back-coverage.xml`                                        |
 
 ## Golden rule
 
@@ -41,7 +41,7 @@ user-invocable: true
 ## Coverage targets
 
 - **Front**: 100% target. Scope: `front/**/*.js` excluding `front/tests/`, `sw.js`, Rollup configs. Each test file should bring its module as close to 100% as possible. Baseline 2026-10-26: ~22% statements.
-- **Back/common**: no blocking threshold; raise file by file. Measured in CI by gcovr.
+- **Back/common**: no blocking threshold; raise file by file. Measured in CI by llvm-cov (same `back test` job also runs the tests under ASan/UBSan).
 
 ## E2E (Playwright)
 

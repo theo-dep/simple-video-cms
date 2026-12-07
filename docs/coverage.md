@@ -4,13 +4,13 @@ How coverage is measured and what is in scope.
 
 ## Commands
 
-| Goal                      | Command                                                            |
-| ------------------------- | ------------------------------------------------------------------ |
-| Front tests               | `just test-front`                                                  |
-| Front tests, watch mode   | `just test-front-watch`                                            |
-| Front coverage report     | `just test-front-coverage`                                         |
-| Back + `common/` tests    | `just test-back`, `just test-common`                               |
-| Back + `common/` coverage | CI `back test` job (gcovr, Cobertura artifact `back-coverage.xml`) |
+| Goal                      | Command                                                                                            |
+| ------------------------- | -------------------------------------------------------------------------------------------------- |
+| Front tests               | `just test-front`                                                                                  |
+| Front tests, watch mode   | `just test-front-watch`                                                                            |
+| Front coverage report     | `just test-front-coverage`                                                                         |
+| Back + `common/` tests    | `just test-back`, `just test-common`                                                               |
+| Back + `common/` coverage | CI `back test` job (clang source-based coverage, llvm-cov; Cobertura artifact `back-coverage.xml`) |
 
 The CI `front test` job runs the same coverage as `just test-front-coverage` (v8, Cobertura artifact
 `coverage/front/cobertura-coverage.xml`). There is no `just` in the CI image: the coverage flags are duplicated in
@@ -20,7 +20,9 @@ The CI `front test` job runs the same coverage as `just test-front-coverage` (v8
 
 - Front: `front/**/*.js`, excluding `front/tests/`, `sw.js` (service worker) and the Rollup configs
   (`front/rollup*.js`). Everything else is in scope, including `console.js` (console forward to the server).
-- Back and `common/`: gcovr over `back/` and `common/`, excluding tests, `build/` and vcpkg.
+- Back and `common/`: clang source-based coverage (`-fprofile-instr-generate -fcoverage-mapping`, reported with
+  `llvm-profdata`/`llvm-cov`) over `back/` and `common/`, excluding tests, `build/` and vcpkg. The same CI job runs the
+  tests under ASan/UBSan — the two combine in one build, unlike gcov.
 
 ## Target
 

@@ -4,6 +4,23 @@
     - docker
     - dev
 
+# Cache for the debug build tree shared between jobs. Keyed on the commit SHA so every pipeline gets a
+# fresh cache. Defaults to `pull` (read-only consumer); the producing job overrides with
+# `cache: policy: pull-push` — GitLab deep-merges the `cache` maps on extends.
+.debug-build-cache:
+  cache:
+    key: debug-build-$CI_COMMIT_SHA
+    paths:
+      - build/vcpkg/
+    policy: pull
+
+# Shared CMake configure step for all debug jobs (debug build, back test, e2e test). Using the exact
+# same flags everywhere guarantees the same CMakeCache.txt, so the build cache is reused without
+# triggering a full reconfigure/recompile when flags differ between jobs.
+.cmake-configure-debug:
+  before_script:
+    - cmake --preset vcpkg -DBUILD_TESTS=ON -DENABLE_COVERAGE=ON -DENABLE_SANITIZERS=ON
+
 .merge-rules:
   rules:
     - if: $CI_PIPELINE_SOURCE == 'merge_request_event'

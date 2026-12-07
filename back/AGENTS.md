@@ -84,8 +84,8 @@ This file inherits the root `AGENTS.md` rules (see Hierarchy there).
   (disk, FFmpeg, time), or a plausible second implementation. "Mockable for tests" is not an answer — the
   handlers take the concrete `Database`, `Session` and `VideoSession`.
 - Any change of behaviour comes with a test, written first (root rule).
-- Coverage of `back/` and `common/` is measured in CI by the `back test` job (gcovr, Cobertura artifact
-  `back-coverage.xml`); see the Coverage section of the root `AGENTS.md`.
+- Coverage of `back/` and `common/` is measured in CI by the `back test` job (clang source-based coverage via
+  `llvm-cov`, Cobertura artifact `back-coverage.xml`); see the Coverage section of the root `AGENTS.md`.
 
 ## Code style
 
