@@ -2,12 +2,20 @@
 
 Simple Video CMS: a C++26 server (cpp-httplib, SQLite, FFmpeg) serving a Preact web application.
 
-| Directory     | Content                                         | Instructions           |
-| ------------- | ----------------------------------------------- | ---------------------- |
-| `back/`       | HTTP server, database, video streaming          | `back/AGENTS.md`       |
-| `common/`     | C++ library shared by the server                | `common/AGENTS.md`     |
-| `.gitlab-ci/` | GitLab CI jobs (build, test, lint, deploy)      | `.gitlab-ci/AGENTS.md` |
-| `front/`      | Preact + htm web application (no JSX, no build) | `front/AGENTS.md`      |
+## Hierarchy
+
+This file applies to the whole repository. A directory may have its own `AGENTS.md` with more specific rules; on
+conflict, the `AGENTS.md` closest to the file wins. The rules below are inherited everywhere: sub-files reference them
+instead of repeating them (see the code style section of `common/AGENTS.md`: "Same rules as `back/AGENTS.md`").
+`docs/` pages are reference documentation (the why), not instructions.
+
+| Directory     | Content                                                                    | Instructions           |
+| ------------- | -------------------------------------------------------------------------- | ---------------------- |
+| `back/`       | HTTP server, database, video streaming                                     | `back/AGENTS.md`       |
+| `common/`     | C++ library shared by the server                                           | `common/AGENTS.md`     |
+| `.gitlab-ci/` | GitLab CI jobs (build, test, lint, deploy)                                 | `.gitlab-ci/AGENTS.md` |
+| `front/`      | Preact + htm web application (no JSX, no TypeScript)                       | `front/AGENTS.md`      |
+| `scripts/`    | Dev helper scripts: HLS conversion, icon generation, volume backup/restore | this file              |
 
 ## Docs
 
@@ -22,12 +30,15 @@ Simple Video CMS: a C++26 server (cpp-httplib, SQLite, FFmpeg) serving a Preact 
 | Service worker, offline cache, downloads                      | `docs/offline.md`         |
 | Container, environment variables, data directories, CI deploy | `docs/deployment.md`      |
 | Schema, versions and migrations, locking, cascades            | `docs/database.md`        |
+| Test coverage: commands, scope, target                        | `docs/coverage.md`        |
 
 ## Rules
 
 - Run every command from the repository root (CMake presets, `Justfile`, `package.json` and configs live there).
 - Before saying a task is done, run `just check-back` and/or `just check-front` for the parts you changed, or `just check` for both.
-- Base branch is `develop`. Do not commit, push or create branches unless asked.
+- Any change of behaviour comes with a test. Write or update the test first, check it fails, then fix the code.
+- When adding or renaming a `just` recipe, update the Commands tables in the `AGENTS.md` files and the local equivalents
+  table in `.gitlab-ci/AGENTS.md`.
 - Never edit generated or vendored content: `build/`, `dist/`, `coverage/`, `node_modules/`.
 - Do not add dependencies (`vcpkg.json`, `package.json`) without asking.
 - Format only the files you changed (see each `AGENTS.md`), never the whole repository with `just format`.
@@ -45,3 +56,22 @@ Simple Video CMS: a C++26 server (cpp-httplib, SQLite, FFmpeg) serving a Preact 
     change, with a test. Say so in your summary. Do not change code outside your task only to fix an item.
   - When an item is fixed, remove it from the page (and describe the new behaviour in the page if needed).
 - A change of behaviour described in `docs/` updates the page in the same change. Do not create new doc pages without asking.
+
+## Git
+
+- Base branch is `develop`. Do not commit, push or create branches unless asked.
+- Commit messages: English, imperative mood, lowercase, no trailing period, one short line
+  (`cover back server with tests`, `fix user blocked on public video`).
+- Feature branches are named after the change (`fix-...`, `update-deps`) or the issue number (`72-...`), and are merged
+  into `develop` (`Merge branch 'fix-...' into 'develop'`).
+- Merge request: short title in the commit-message style, description with what/why and the checks run locally
+  (`just check-front`, `just check-back`). MR pipelines run the tests and lints.
+
+## Coverage
+
+- Front: `just test-front-coverage` (Vitest, v8 provider) measures `front/**/*.js` only — `front/tests/`, `sw.js` and the
+  Rollup configs are excluded. Everything else is in scope, including `console.js` (console forward to the server).
+  Target: 100 % — each test file should bring its tested module as close to 100 % as possible. Documentation is in `docs/coverage.md`.
+- Back and `common/`: measured in CI by the `back test` job (gcovr over `back/` and `common/`, tests, `build/` and
+  vcpkg excluded), published as the `back-coverage.xml` Cobertura artifact.
+- Coverage has no blocking threshold: raising it is the work, not a gate.

@@ -52,6 +52,20 @@ test-common *args: build-tests
 test-front *args:
 	@npx vitest run {{args}}
 
+# usage: just test-front-watch login (file name filter, optional)
+test-front-watch *args:
+	@npx vitest {{args}}
+
+# coverage of the front code only (tests, service worker and Rollup configs excluded)
+# usage: just test-front-coverage login (file name filter, optional)
+test-front-coverage *args:
+	@npx vitest run --coverage \
+		--coverage.include='front/**/*.js' \
+		--coverage.exclude='front/tests/**' \
+		--coverage.exclude='front/rollup*.js' \
+		--coverage.exclude='front/sw.js' \
+		{{args}}
+
 check-back: test-back test-common
 
 check-front: test-front eslint

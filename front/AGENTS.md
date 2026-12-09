@@ -3,7 +3,7 @@
 Preact web application (PWA) written in plain ES modules with `htm` tagged templates: **no JSX, no TypeScript**.
 In development the server serves `front/` sources directly; Rollup only builds the production bundle into `dist/`.
 
-Run every command from the repository root.
+This file inherits the root `AGENTS.md` rules (see Hierarchy there).
 
 ## Commands
 
@@ -12,6 +12,8 @@ Run every command from the repository root.
 | Tests + lint                     | `just check-front`                          |
 | All tests                        | `just test-front`                           |
 | Tests, filtered by file name     | `just test-front login`                     |
+| Tests, watch mode                | `just test-front-watch`                     |
+| Tests with coverage              | `just test-front-coverage`                  |
 | ESLint                           | `just eslint`                               |
 | Format changed files             | `npx prettier --write front/pages/Foo.js`   |
 | Production bundle (into `dist/`) | `just build-front`                          |
@@ -44,11 +46,17 @@ Run every command from the repository root.
 
 ## Tests (Vitest + jsdom + Testing Library)
 
-- Files: `front/tests/<name>.test.js`. Setup in `front/tests/setup.js` (jest-dom matchers, `window.__ENV__`).
-- Mock `../api.js`, stores and `preact-iso` with `vi.mock(...)` **before** importing the tested module
-  (see `front/tests/login.test.js`).
+- Files: `front/tests/<name>.test.js`, named after the tested module. Setup in `front/tests/setup.js` (jest-dom matchers,
+  `window.__ENV__`, automatic cleanup after each test). Tests run through the `Justfile` recipes, not `npm test`.
+- Coverage: `just test-front-coverage` (see the Coverage section of the root `AGENTS.md`).
+- Mock `../api.js`, stores, hooks and `preact-iso` with `vi.mock(...)` **before** importing the tested module: mocks at
+  the top of the file, the tested import after them (see `front/tests/login.test.js`).
+- Components render with `render(h(Page, {}))` from `@testing-library/preact` and interact through `fireEvent`;
+  hooks use `renderHook` (see `front/tests/useSearch.test.js`). Async behaviour (API calls, redirects) is asserted with
+  `findBy*` / `waitFor`.
+- Stores are `@preact/signals`: mocked stores expose plain `{ value: ... }` objects, reset them in `beforeEach`.
 - Query the DOM by role/label/text (`screen.getByRole`, ...), not by CSS class.
-- Any change of behaviour comes with a test. Write or update the test first, check it fails, then fix the code.
+- Any change of behaviour comes with a test, written first (root rule).
 
 ## Do not
 

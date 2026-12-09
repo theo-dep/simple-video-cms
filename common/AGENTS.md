@@ -3,7 +3,7 @@
 Small C++26 static library (`common`) linked by the server (`back/`). It only depends on cpp-httplib, zlib and OpenSSL:
 no FFmpeg, no SQLite, no knowledge of `back/`.
 
-Run every command from the repository root.
+This file inherits the root `AGENTS.md` rules (see Hierarchy there).
 
 ## Commands
 
@@ -42,8 +42,8 @@ Run every command from the repository root.
 ## Tests (Catch2 v3)
 
 - `common/tests/test_<module>.cpp`, one `TEST_CASE("su::split")` per function. Add new files to `common/tests/CMakeLists.txt`.
-- Only `cookie` and `stringutils` are covered today. When touching another module, add its test file.
-- Any change of behaviour comes with a test. Write or update the test first, check it fails, then fix the code.
+- `cookie` and `stringutils` have test files; when touching another module, add its test file.
+- Any change of behaviour comes with a test, written first (root rule).
 
 ## Code style
 

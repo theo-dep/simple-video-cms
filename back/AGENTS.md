@@ -3,7 +3,7 @@
 C++26 HTTP server built with CMake + vcpkg + clang 22 (cpp-httplib, sqlite_orm, FFmpeg, libpng, Catch2).
 It links `common/`, the shared library documented in `common/AGENTS.md`.
 
-Run every command from the repository root.
+This file inherits the root `AGENTS.md` rules (see Hierarchy there).
 
 ## Commands
 
@@ -82,7 +82,9 @@ Run every command from the repository root.
 - A production interface must answer yes to at least one of: a domain concept, a dependency out of control
   (disk, FFmpeg, time), or a plausible second implementation. "Mockable for tests" is not an answer — the
   handlers take the concrete `Database`, `Session` and `VideoSession`.
-- Any change of behaviour comes with a test. Write or update the test first, check it fails, then fix the code.
+- Any change of behaviour comes with a test, written first (root rule).
+- Coverage of `back/` and `common/` is measured in CI by the `back test` job (gcovr, Cobertura artifact
+  `back-coverage.xml`); see the Coverage section of the root `AGENTS.md`.
 
 ## Code style
 

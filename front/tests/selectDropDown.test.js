@@ -1124,3 +1124,134 @@ describe('MultiSelectEditableDropDown', () => {
     });
   });
 });
+
+describe('SelectDropDown additional branches', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('clears selection via ref.clear()', async () => {
+    const onChange = vi.fn();
+    const ref = { current: null };
+    const options = [
+      { value: '1', label: 'Option 1', selected: true },
+      { value: '2', label: 'Option 2', selected: true },
+    ];
+    render(h(MultiSelectDropDown, { name: 'test', onChange, ref }, createOptions(options)));
+
+    expect(onChange).toHaveBeenCalledWith(['1', '2']);
+
+    ref.current.clear();
+    await waitFor(() => {
+      expect(onChange).toHaveBeenLastCalledWith([]);
+    });
+  });
+
+  it('selects existing option when adding a duplicate via search', async () => {
+    const onChange = vi.fn();
+    const onAddedOption = vi.fn();
+    render(h(SingleSelectEditableDropDown, { name: 'test', onChange, onAddedOption }, createOptions(testOptions)));
+
+    openDropdown();
+    const searchInput = screen.getByPlaceholderText('Search or add...');
+    fireEvent.input(searchInput, { target: { value: 'Option 1' } });
+    fireEvent.keyDown(searchInput, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(onChange).toHaveBeenLastCalledWith(['1']);
+    });
+    expect(onAddedOption).not.toHaveBeenCalled();
+  });
+
+  it('opens dropdown on Enter key on header', () => {
+    render(h(MultiSelectDropDown, { name: 'test' }, createOptions(testOptions)));
+    const header = document.querySelector('.select-dropdown-header');
+
+    fireEvent.keyDown(header, { key: 'Enter' });
+    expect(header.closest('.select-dropdown').getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('closes dropdown when clicking outside', () => {
+    render(h(MultiSelectDropDown, { name: 'test' }, createOptions(testOptions)));
+    openDropdown();
+    expect(document.querySelector('.select-dropdown').getAttribute('aria-expanded')).toBe('true');
+
+    fireEvent.click(document.body);
+    expect(document.querySelector('.select-dropdown').getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('closes editing when clicking outside the option', async () => {
+    const onEditOption = vi.fn();
+    render(h(SingleSelectEditableDropDown, { name: 'test', onEditOption }, createOptions(testOptions)));
+
+    openDropdown();
+    const editButton = screen.getByLabelText('Edit Option 1');
+    fireEvent.click(editButton);
+
+    // Input should be visible
+    const editInput = document.querySelector('.select-dropdown-option-input');
+    expect(editInput).toBeInTheDocument();
+
+    // Click outside
+    fireEvent.click(document.body);
+    await waitFor(() => {
+      expect(document.querySelector('.select-dropdown-option-input')).toBeNull();
+    });
+  });
+
+  it('cancels editing with Escape key', async () => {
+    const onEditOption = vi.fn();
+    render(h(SingleSelectEditableDropDown, { name: 'test', onEditOption }, createOptions(testOptions)));
+
+    openDropdown();
+    const editButton = screen.getByLabelText('Edit Option 1');
+    fireEvent.click(editButton);
+
+    const editInput = document.querySelector('.select-dropdown-option-input');
+    expect(editInput).toBeInTheDocument();
+
+    fireEvent.keyDown(editInput, { key: 'Escape' });
+    await waitFor(() => {
+      expect(document.querySelector('.select-dropdown-option-input')).toBeNull();
+    });
+    expect(onEditOption).not.toHaveBeenCalled();
+  });
+
+  it('saves edit with Enter key in edit input', async () => {
+    const onEditOption = vi.fn();
+    render(h(SingleSelectEditableDropDown, { name: 'test', onEditOption }, createOptions(testOptions)));
+
+    openDropdown();
+    const editButton = screen.getByLabelText('Edit Option 1');
+    fireEvent.click(editButton);
+
+    const editInput = document.querySelector('.select-dropdown-option-input');
+    fireEvent.input(editInput, { target: { value: 'Renamed Option' } });
+    fireEvent.keyDown(editInput, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(onEditOption).toHaveBeenCalledWith('1', 'Renamed Option');
+    });
+  });
+
+  it('closes another dropdown when one opens', () => {
+    render(h(MultiSelectDropDown, { name: 'dd1' }, createOptions(testOptions)));
+    render(h(MultiSelectDropDown, { name: 'dd2' }, createOptions(testOptions)));
+
+    const headers = document.querySelectorAll('.select-dropdown-header');
+    fireEvent.click(headers[0]);
+    expect(headers[0].closest('.select-dropdown').getAttribute('aria-expanded')).toBe('true');
+
+    // Opening the second should close the first
+    fireEvent.click(headers[1]);
+    expect(headers[1].closest('.select-dropdown').getAttribute('aria-expanded')).toBe('true');
+    expect(headers[0].closest('.select-dropdown').getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('renders non-editable search input without add button', () => {
+    render(h(MultiSelectDropDown, { name: 'test' }, createOptions(testOptions)));
+    openDropdown();
+    expect(screen.getByPlaceholderText('Search...')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Add option')).toBeNull();
+  });
+});

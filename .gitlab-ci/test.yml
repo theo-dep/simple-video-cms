@@ -42,7 +42,7 @@ front test:
     - .install-job
     - .merge-rules
   script:
-    - npx vitest run --reporter=default --reporter=junit --outputFile.junit=front-junit.xml --coverage.enabled=true --coverage.provider=v8 --coverage.reporter=cobertura --coverage.reporter=text-summary --coverage.reportsDirectory=coverage/front
+    - npx vitest run --reporter=default --reporter=junit --outputFile.junit=front-junit.xml --coverage.enabled=true --coverage.provider=v8 --coverage.include='front/**/*.js' --coverage.exclude='front/tests/**' --coverage.exclude='front/rollup*.js' --coverage.exclude='front/sw.js' --coverage.reporter=cobertura --coverage.reporter=text-summary --coverage.reportsDirectory=coverage/front
   coverage: /^Lines\s*:\s*([^%]+)/
   artifacts:
     when: always

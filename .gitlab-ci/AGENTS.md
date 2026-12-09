@@ -32,7 +32,7 @@ what must be checked in the next pipeline.
 | CI job                      | Local command                                     |
 | --------------------------- | ------------------------------------------------- |
 | `debug build` + `back test` | `just check-back`                                 |
-| `front test`                | `just test-front`                                 |
+| `front test`                | `just test-front-coverage`                        |
 | `front lint`                | `just eslint`                                     |
 | `back lint`                 | `just cpplint` (slow)                             |
 | `release build`             | `just build-back && just build-front`             |
@@ -42,6 +42,8 @@ what must be checked in the next pipeline.
 
 - Reuse the templates of `common.yml` (`extends`, `!reference`) instead of duplicating rules, tags or install steps.
 - Keep the job commands in sync with the `Justfile` and `CMakePresets.json`: a renamed target or preset must be changed in both.
+  The `front test` coverage flags must match `just test-front-coverage` (same include/exclude); there is no `just` in the CI
+  image, so the flags are duplicated on purpose.
 - `back test` runs the binaries from the `debug build` artifacts (`build/vcpkg/Debug/`): keep `needs`, `BUILD_TARGETS`
   and artifact `paths` consistent when adding a test binary.
 - The CI image tag (`ci:clang-22` in `/.gitlab-ci.yml`) names the toolchain: change it together with the compiler version
