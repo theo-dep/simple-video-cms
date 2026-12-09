@@ -145,12 +145,12 @@ TEST_CASE("server::login")
         REQUIRE(res.status == httplib::StatusCode::NoContent_204);
     }
 
-    SECTION("returns 400 for an invalid password")
+    SECTION("returns 401 for an invalid password")
     {
         httplib::Response res;
         server::login(login_request("alice", "wrong-password"), res, session, db);
 
-        REQUIRE(res.status == httplib::StatusCode::BadRequest_400);
+        REQUIRE(res.status == httplib::StatusCode::Unauthorized_401);
         REQUIRE(res.body == "Invalid password");
     }
 

@@ -128,7 +128,7 @@ void server::login(const httplib::Request& req, httplib::Response& res, Session&
 
     const std::string password{ crypto::sha512(req.get_param_value("password")) };
     if (password.empty() || crypto::password(password, user->salt) != *user->password) {
-        res.status = httplib::StatusCode::BadRequest_400;
+        res.status = httplib::StatusCode::Unauthorized_401;
         res.set_content("Invalid password", "plain/text");
         return;
     }
