@@ -6,9 +6,12 @@
 
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <regex>
+#include <set>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -74,6 +77,83 @@ static void forge_full_log_file(const std::filesystem::path& log_file)
     std::filesystem::last_write_time(log_file, std::filesystem::file_time_type::clock::now() + late);
 }
 
+// concurrent single-<< writes from many threads do not corrupt the stream
+static void check_concurrent_writes(const std::filesystem::path& log_dir)
+{
+    const std::filesystem::path log_file_path{ log_dir / "unit-tests.log" };
+    constexpr int thread_count{ 8 };
+    constexpr int lines_per_thread{ 200 };
+    {
+        logging::Logger logger;
+        logger.open(log_file_path);
+        std::vector<std::thread> threads;
+        threads.reserve(thread_count);
+        for (int t = 0; t < thread_count; ++t) {
+            threads.emplace_back([&logger, t]() {
+                for (int i = 0; i < lines_per_thread; ++i) {
+                    // one single << call per line: the lock is taken per call, not per chain
+                    logger << std::format("thread {} line {}\n", t, i);
+                }
+            });
+        }
+        for (auto& thread : threads) {
+            thread.join();
+        }
+    } // the destructor flushes before joining the flush thread
+
+    const std::string content{ file_content(log_dir / "unit-tests.log.1") };
+    // every line landed exactly once, intact (a data race corrupts the stream)
+    for (int t = 0; t < thread_count; ++t) {
+        for (int i = 0; i < lines_per_thread; ++i) {
+            CHECK(content.contains(std::format("thread {} line {}\n", t, i)));
+        }
+    }
+}
+
+// logging::info from many threads must produce intact, non-interleaved lines
+static void check_concurrent_info_lines(const std::filesystem::path& log_dir)
+{
+    constexpr int thread_count{ 4 };
+    constexpr int lines_per_thread{ 50 };
+    logging::init(log_dir / "concurrent.log");
+    {
+        std::vector<std::thread> threads;
+        threads.reserve(thread_count);
+        for (int t = 0; t < thread_count; ++t) {
+            threads.emplace_back([t]() {
+                for (int i = 0; i < lines_per_thread; ++i) {
+                    logging::info{ "thread {} line {}", t, i };
+                }
+            });
+        }
+        for (auto& thread : threads) {
+            thread.join();
+        }
+    }
+    wait_for_flush_tick(); // the global logger is flushed by its flush thread, not by a destructor
+
+    const auto files{ log_files(log_dir, "concurrent.log") };
+    REQUIRE(files.size() == 1);
+    const std::string content{ file_content(files.at(0)) };
+
+    // a full log line as built by logging::log: interleaving between two
+    // concurrent lines would break this match
+    const std::regex line_regex{ R"(^MSG - \d{2}/[A-Za-z]{3}/\d{4}:\d{2}:\d{2}:\d{2} [+-]\d{4} - thread \d+ line \d+ - .+ \(.+\)$)" };
+    const std::regex message_regex{ R"(thread (\d+) line (\d+))" };
+    std::set<std::string> messages;
+    std::istringstream lines{ content };
+    std::string line;
+    while (std::getline(lines, line)) {
+        if (!line.contains("thread"))
+            continue;
+        REQUIRE(std::regex_match(line, line_regex));
+        std::smatch match;
+        std::regex_search(line, match, message_regex);
+        messages.insert(match.str(1) + ',' + match.str(2));
+    }
+    CHECK(messages.size() == static_cast<std::size_t>(thread_count * lines_per_thread));
+}
+
 TEST_CASE("logging::Logger")
 {
     const st::TempDir dir;
@@ -89,6 +169,16 @@ TEST_CASE("logging::Logger")
 
         const std::string content{ file_content(dir.path() / "unit-tests.log.1") };
         CHECK(content.contains("raw line"));
+    }
+
+    SECTION("concurrent writes from many threads do not corrupt the log")
+    {
+        check_concurrent_writes(dir.path());
+    }
+
+    SECTION("concurrent logging::info calls from many threads produce intact lines")
+    {
+        check_concurrent_info_lines(dir.path());
     }
 }
 

@@ -34,7 +34,9 @@ void server::logs(const httplib::Request& req, httplib::Response& res, logging::
             log_message += std::format(" - {} ({}:{})", function, file, line);
         }
 
-        logger << log_message << '\n';
+        // one single << call per line: each operator<< takes the lock separately,
+        // chaining them would let concurrent requests interleave their lines
+        logger << log_message + '\n';
     }
 }
 
