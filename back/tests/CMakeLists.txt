@@ -16,6 +16,7 @@ add_executable(${target_name}
     test_admin_tags.cpp
     test_admin_users.cpp
     test_admin_videos.cpp
+    test_api_integration.cpp
     test_auth.cpp
     test_database.cpp
     test_database_migration.cpp
