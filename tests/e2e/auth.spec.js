@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test.js';
 import { refresh, uiLogin } from './helpers.js';
 import { SEED, e2eUserPassword } from './seed.mjs';
 

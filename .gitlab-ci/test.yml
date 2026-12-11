@@ -141,9 +141,12 @@ e2e test:
     # stop the back cleanly so its SIGTERM handler writes the profraw, then merge it into lcov
     - kill -TERM "$BACK_PID" 2>/dev/null || true
     - wait "$BACK_PID" 2>/dev/null || true
-    # merge the back's profraw into a cobertura report, same pipeline as `back test`
+    # merge the back's profraw into lcov, same pipeline as `back test`
     - llvm-profdata-22 merge -sparse build/vcpkg/profraw/e2e-*.profraw -o build/vcpkg/e2e-coverage.profdata
-    - llvm-cov-22 export --format=lcov ./build/vcpkg/Debug/back --instr-profile=build/vcpkg/e2e-coverage.profdata --ignore-filename-regex='vcpkg_installed|/usr/|build/|/tests/' > e2e-coverage.lcov
+    - llvm-cov-22 export --format=lcov ./build/vcpkg/Debug/back --instr-profile=build/vcpkg/e2e-coverage.profdata --ignore-filename-regex='vcpkg_installed|/usr/|build/|/tests/' > e2e-back.lcov
+    # the front V8 coverage (chromium project, collected by tests/e2e/test.js) lands in coverage/front-e2e/lcov.info
+    # via globalTeardown; merge it with the back lcov into a single cobertura report (one coverage_report per job)
+    - node tests/scripts/merge-lcov.mjs e2e-coverage.lcov e2e-back.lcov coverage/front-e2e/lcov.info
     - lcov_cobertura e2e-coverage.lcov -b "$CI_PROJECT_DIR" -o e2e-coverage.xml
     # print the TOTAL lines% in the "lines: XX%" form the `coverage:` regex below expects
     - llvm-cov-22 report ./build/vcpkg/Debug/back --instr-profile=build/vcpkg/e2e-coverage.profdata --ignore-filename-regex='vcpkg_installed|/usr/|build/|/tests/' | awk '/^TOTAL/ {printf "lines:%s\n", $10}'

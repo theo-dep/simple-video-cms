@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test.js';
 
 test.describe('offline / PWA', () => {
   test('/sw.js is served by the app', async ({ page }) => {

@@ -1,6 +1,7 @@
 data/
 build/
 dist/
+coverage/
 .env
 front/index-prod.html
 node_modules/

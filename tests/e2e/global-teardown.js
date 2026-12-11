@@ -1,7 +1,10 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { stateFile } from './helpers.js';
+import reportFrontCoverage from './report-front-coverage.mjs';
 
 export default async function globalTeardown() {
+  // runs in both modes (CI included, where there is no stateFile): raw V8 dumps -> coverage/front-e2e/lcov.info
+  await reportFrontCoverage();
   if (!existsSync(stateFile)) return; // nothing spawned (E2E_SKIP_SPAWN mode)
   const { pids, dataDir } = JSON.parse(readFileSync(stateFile, 'utf8'));
   for (const pid of pids) {
