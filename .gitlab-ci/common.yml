@@ -25,6 +25,13 @@
   rules:
     - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
 
+# Test jobs also run on the default branch: the MR `coverage gate` compares against the last successful
+# default-branch pipeline, so it needs a `coverage summary` baseline there.
+.test-rules:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
 .deploy-rules:
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

@@ -11,7 +11,7 @@ back test:
   extends:
     - .test-job
     - .install-job
-    - .merge-rules
+    - .test-rules
     - .debug-build-cache
     - .cmake-configure-debug
   needs:
@@ -34,9 +34,8 @@ back test:
     # into the CI image, see container/ci.containerfile)
     - llvm-cov-22 export --format=lcov build/vcpkg/Debug/back_tests build/vcpkg/Debug/common_tests --instr-profile=build/vcpkg/coverage.profdata --ignore-filename-regex='vcpkg_installed|/usr/|build/|/tests/' > back-coverage.lcov
     - lcov_cobertura back-coverage.lcov -b "$CI_PROJECT_DIR" -o back-coverage.xml
-    # print the TOTAL lines% in the "lines: XX%" form the `coverage:` regex below expects (column 10 of the TOTAL row)
+    # print the TOTAL lines% for the job log (column 10 of the TOTAL row); the pipeline badge comes from `coverage summary`
     - llvm-cov-22 report build/vcpkg/Debug/back_tests build/vcpkg/Debug/common_tests --instr-profile=build/vcpkg/coverage.profdata --ignore-filename-regex='vcpkg_installed|/usr/|build/|/tests/' | awk '/^TOTAL/ {printf "lines:%s\n", $10}'
-  coverage: /^lines\s*:\s*([^%]+)/
   artifacts:
     when: always
     reports:
@@ -56,10 +55,9 @@ front test:
   extends:
     - .test-job
     - .install-job
-    - .merge-rules
+    - .test-rules
   script:
     - npx vitest run --reporter=default --reporter=junit --outputFile.junit=front-junit.xml --coverage.enabled=true --coverage.provider=v8 --coverage.include='front/**/*.js' --coverage.exclude='front/tests/**' --coverage.exclude='front/rollup*.js' --coverage.exclude='front/sw.js' --coverage.reporter=cobertura --coverage.reporter=text-summary --coverage.reportsDirectory=coverage/front
-  coverage: /^Lines\s*:\s*([^%]+)/
   artifacts:
     when: always
     reports:
@@ -80,7 +78,7 @@ e2e test:
   extends:
     - .test-job
     - .install-job
-    - .merge-rules
+    - .test-rules
     - .fetch-test-fixtures # test video fixtures from the generic packages registry into test-fixtures/
     - .debug-build-cache
     - .cmake-configure-debug
@@ -148,9 +146,8 @@ e2e test:
     # via globalTeardown; merge it with the back lcov into a single cobertura report (one coverage_report per job)
     - node tests/scripts/merge-lcov.mjs e2e-coverage.lcov e2e-back.lcov coverage/front-e2e/lcov.info
     - lcov_cobertura e2e-coverage.lcov -b "$CI_PROJECT_DIR" -o e2e-coverage.xml
-    # print the TOTAL lines% in the "lines: XX%" form the `coverage:` regex below expects
+    # print the TOTAL lines% for the job log; the pipeline badge comes from `coverage summary`
     - llvm-cov-22 report ./build/vcpkg/Debug/back --instr-profile=build/vcpkg/e2e-coverage.profdata --ignore-filename-regex='vcpkg_installed|/usr/|build/|/tests/' | awk '/^TOTAL/ {printf "lines:%s\n", $10}'
-  coverage: /^lines\s*:\s*([^%]+)/
   artifacts:
     when: always
     reports:
@@ -165,3 +162,41 @@ e2e test:
       - test-results/
       - tunnel-e2e.log
       - back-e2e.log
+
+# Single source for the pipeline coverage badge: GitLab averages the `coverage:` values of all jobs,
+# which is meaningless across back/front/e2e. Only this job declares `coverage:`; it aggregates the
+# three cobertura reports weighted by line count (the detailed per-job reports stay in the MR
+# coverage widget via their coverage_report artifacts).
+coverage summary:
+  stage: test
+  image: $CONTAINER_CI_IMAGE
+  extends:
+    - .test-rules
+    - .dev-tags
+  needs:
+    - job: back test
+      artifacts: true
+    - job: front test
+      artifacts: true
+    - job: e2e test
+      artifacts: true
+  script:
+    - node tests/scripts/coverage-summary.mjs back-coverage.xml coverage/front/cobertura-coverage.xml e2e-coverage.xml | tee coverage-summary.txt
+  coverage: /^lines\s*:\s*([^%]+)/
+  artifacts:
+    paths:
+      - coverage-summary.txt
+
+# MR gate: fail the pipeline if the aggregate coverage drops below the last successful default-branch
+# pipeline (COVERAGE_GATE_TOLERANCE percentage points of slack, default 0.5, to absorb run-to-run noise).
+coverage gate:
+  stage: test
+  image: $CONTAINER_CI_IMAGE
+  extends:
+    - .merge-rules
+    - .dev-tags
+  needs:
+    - job: coverage summary
+      artifacts: true
+  script:
+    - node tests/scripts/coverage-gate.mjs coverage-summary.txt
