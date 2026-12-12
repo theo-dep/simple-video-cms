@@ -1,14 +1,13 @@
 {
   "type": "module",
   "scripts": {
-    "postinstall": "npx rollup -c front/rollup-dev.config.js",
-    "test": "vitest run",
-    "test:watch": "vitest"
+    "postinstall": "npx rollup -c front/rollup-dev.config.js"
   },
   "devDependencies": {
     "@babel/preset-env": "^7.29.7",
     "@eslint/css": "^2.0.0",
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.1",
     "@rollup/plugin-babel": "^7.1.0",
     "@rollup/plugin-commonjs": "^29.0.3",
     "@rollup/plugin-node-resolve": "^16.0.3",
@@ -16,6 +15,7 @@
     "@rollup/plugin-terser": "^1.0.0",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/preact": "^3.2.4",
+    "@theo-dep/tunnelpp": "^0.1.0-alpha.12",
     "@vitest/coverage-v8": "^5.0.2",
     "@web/rollup-plugin-html": "^4.0.0",
     "babel-plugin-htm": "^3.0.0",
@@ -23,10 +23,14 @@
     "eslint": "^10.12.0",
     "eslint-config-prettier": "^10.1.8",
     "globals": "^17.13.0",
+    "istanbul-lib-coverage": "^3.2.2",
+    "istanbul-lib-report": "^3.0.1",
+    "istanbul-reports": "^3.2.0",
     "jsdom": "^30.1.2",
     "prettier": "^3.9.10",
     "rollup": "^4.64.5",
     "rollup-plugin-workbox": "^9.0.0",
+    "v8-to-istanbul": "^9.3.0",
     "vitest": "^5.0.4"
   },
   "dependencies": {

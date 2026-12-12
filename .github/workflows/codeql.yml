@@ -9,15 +9,15 @@
 # the `language` matrix defined below to confirm you have the correct set of
 # supported CodeQL languages.
 #
-name: "CodeQL Advanced"
+name: 'CodeQL Advanced'
 
 on:
   push:
-    branches: ["prod", "develop"]
+    branches: ['prod', 'develop']
   pull_request:
-    branches: ["prod", "develop"]
+    branches: ['prod', 'develop']
   schedule:
-    - cron: "37 17 * * 2"
+    - cron: '37 17 * * 2'
 
 jobs:
   analyze:
@@ -90,4 +90,4 @@ jobs:
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
         with:
-          category: "/language:${{matrix.language}}"
+          category: '/language:${{matrix.language}}'

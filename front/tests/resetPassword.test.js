@@ -40,6 +40,19 @@ describe('ResetPassword page', () => {
     expect(routeMock).not.toHaveBeenCalled();
   });
 
+  it('shows a fallback message when the API error has no message', async () => {
+    addPasswordMock.mockRejectedValue(new Error(''));
+
+    render(h(ResetPassword, { username: 'alice' }));
+
+    fireEvent.input(screen.getByPlaceholderText('password'), { target: { value: 'x' } });
+    fireEvent.input(screen.getByPlaceholderText('confirm password'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+    await screen.findByText('Failed to set password');
+    expect(routeMock).not.toHaveBeenCalled();
+  });
+
   it('redirects to login when password is set', async () => {
     addPasswordMock.mockResolvedValue({ status: 200 });
 

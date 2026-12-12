@@ -92,4 +92,71 @@ describe('Login page', () => {
     });
     expect(previousRoute.value).toBe('');
   });
+
+  it('shows fallback error message when error has no message', async () => {
+    loginMock.mockRejectedValue({ status: 500 });
+
+    render(h(Login, {}));
+
+    fireEvent.input(screen.getByPlaceholderText('username'), { target: { value: 'alice' } });
+    fireEvent.input(screen.getByPlaceholderText('password'), { target: { value: 'wrong' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Login' }));
+
+    await screen.findByText('Login failed');
+    expect(routeMock).not.toHaveBeenCalled();
+  });
+
+  it('redirects to home on successful login when previousRoute is empty', async () => {
+    loginMock.mockResolvedValue({ status: 200 });
+    previousRoute.value = '';
+
+    render(h(Login, {}));
+
+    fireEvent.input(screen.getByPlaceholderText('username'), { target: { value: 'alice' } });
+    fireEvent.input(screen.getByPlaceholderText('password'), { target: { value: 'secret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Login' }));
+
+    await waitFor(() => {
+      expect(refreshRequested.value).toBe(true);
+    });
+    refreshRequested.value = false;
+    await waitFor(() => {
+      expect(routeMock).toHaveBeenCalledWith('/');
+    });
+  });
+
+  it('redirects to reset-password without username when first connection username is empty', async () => {
+    render(h(Login, {}));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+    await waitFor(() => {
+      expect(routeMock).toHaveBeenCalledWith('/reset-password');
+    });
+  });
+
+  it('redirects to reset-password with username on first connection form submit', async () => {
+    render(h(Login, {}));
+
+    fireEvent.input(screen.getByPlaceholderText('enter a valid username'), { target: { value: 'newuser' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+    await waitFor(() => {
+      expect(routeMock).toHaveBeenCalledWith('/reset-password/newuser');
+    });
+  });
+
+  it('toggles forgot password visibility', () => {
+    render(h(Login, {}));
+
+    const forgotLink = screen.getByText('Forgot password?');
+    const forgotInfo = screen.getByText('Ask an admin to reset your password');
+    expect(forgotInfo).not.toBeVisible();
+
+    fireEvent.click(forgotLink);
+    expect(forgotInfo).toBeVisible();
+
+    fireEvent.click(forgotLink);
+    expect(forgotInfo).not.toBeVisible();
+  });
 });

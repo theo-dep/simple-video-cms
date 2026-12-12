@@ -1,9 +1,11 @@
 #pragma once
 
+#include <atomic>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <source_location>
 #include <string>
 #include <thread>
@@ -77,15 +79,22 @@ namespace logging
     protected:
         std::filesystem::path log_id_file_path() const;
         void flush();
+        void close();
         bool is_max_log_reached();
 
     private:
+        std::filesystem::path log_id_file_path_unlocked() const; // caller must hold _mutex
+
         std::filesystem::path _log_file_path;
         std::size_t _log_file_id{ 0 };
         std::filesystem::file_time_type _latest_time_check;
 
         std::ofstream _log_file;
-        bool _is_running{ true };
+        // request threads log concurrently (and the flush thread rotates the file):
+        // every access to _log_file and the members above must hold this mutex;
+        // methods that need to log while holding it do the logging after releasing it
+        mutable std::mutex _mutex;
+        std::atomic<bool> _is_running{ true }; // written by the destructor, read by the flush thread
         std::thread _flush_thread;
 
     public:
@@ -118,6 +127,7 @@ logging::debug<Args...>::debug(std::format_string<Args...> fmt, Args&&... args, 
 template <typename T>
 logging::Logger& logging::Logger::operator<<(const T& message)
 {
+    const std::scoped_lock lock{ _mutex };
     _log_file << message; // NOLINT(cppcoreguidelines-pro-bounds-array-to-pointer-decay)
     std::clog << message; // NOLINT(cppcoreguidelines-pro-bounds-array-to-pointer-decay)
     return *this;

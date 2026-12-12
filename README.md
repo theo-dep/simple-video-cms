@@ -23,6 +23,8 @@ And Node.js dependencies:
 npm install
 ```
 
+Install the git hooks with `pre-commit install` so every commit is checked automatically (prettier, eslint, clang-format).
+
 Then build (zlib, libpng, ffmpeg and back server):
 
 ```bash
@@ -65,6 +67,8 @@ To personalize front and backend, there is few environment variables to know:
 - Back server address:
   - BACK_HOST (default 0.0.0.0)
   - BACK_PORT (default 8080)
+- Data directory (database, videos, thumbnails, logs):
+  - DATA_DIR (default `data` next to the back binary; a relative path resolves against that directory)
 - Name of your hosted website:
   - WEBSITE_NAME (default Simple Video CMS)
   - SHORT_WEBSITE_NAME (default Video CMS)

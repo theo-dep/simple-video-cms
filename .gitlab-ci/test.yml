@@ -11,16 +11,31 @@ back test:
   extends:
     - .test-job
     - .install-job
-    - .merge-rules
+    - .test-rules
+    - .debug-build-cache
+    - .cmake-configure-debug
   needs:
     - job: debug build
-      artifacts: true
+  # extends does not merge arrays: compose the before_scripts explicitly
+  before_script:
+    - !reference [.install-job, before_script]
+    - !reference [.cmake-configure-debug, before_script]
   script:
-    - cmake --preset vcpkg -DBUILD_TESTS=ON -DBUILD_COVERAGE=ON
-    - ./build/vcpkg/Debug/back_tests --reporter JUnit::out=back-junit.xml --reporter console::out=-::colour-mode=ansi
-    - ./build/vcpkg/Debug/common_tests --reporter JUnit::out=common-junit.xml --reporter console::out=-::colour-mode=ansi
-    - gcovr --root . --filter '^back/' --filter '^common/' --exclude-directories 'build/.*/vcpkg_installed|node_modules|.*/tests' --gcov-executable 'llvm-cov-22 gcov' --print-summary --cobertura-pretty --xml back-coverage.xml build/vcpkg
-  coverage: /^lines\s*:\s*([^%]+)/
+    # libs (common, back_common) come from the debug build cache; only link the test binaries here
+    - cmake --build --preset vcpkg-debug --parallel --target back_tests common_tests
+    # one .profraw per test process (%p = pid) so the two binaries do not clobber each other
+    - mkdir -p build/vcpkg/profraw
+    - LLVM_PROFILE_FILE=build/vcpkg/profraw/back-tests-%p.profraw ./build/vcpkg/Debug/back_tests --reporter JUnit::out=back-junit.xml --reporter console::out=-::colour-mode=ansi
+    - LLVM_PROFILE_FILE=build/vcpkg/profraw/common-tests-%p.profraw ./build/vcpkg/Debug/common_tests --reporter JUnit::out=common-junit.xml --reporter console::out=-::colour-mode=ansi
+    - llvm-profdata-22 merge -sparse build/vcpkg/profraw/*.profraw -o build/vcpkg/coverage.profdata
+    - llvm-cov-22 report build/vcpkg/Debug/back_tests build/vcpkg/Debug/common_tests --instr-profile=build/vcpkg/coverage.profdata --ignore-filename-regex='vcpkg_installed|/usr/|build/|/tests/'
+    # llvm-cov export has no cobertura format (only text/html/lcov) — convert lcov to the
+    # Cobertura XML that GitLab's coverage_report artifact expects (lcov_cobertura is baked
+    # into the CI image, see container/ci.containerfile)
+    - llvm-cov-22 export --format=lcov build/vcpkg/Debug/back_tests build/vcpkg/Debug/common_tests --instr-profile=build/vcpkg/coverage.profdata --ignore-filename-regex='vcpkg_installed|/usr/|build/|/tests/' > back-coverage.lcov
+    - lcov_cobertura back-coverage.lcov -b "$CI_PROJECT_DIR" -o back-coverage.xml
+    # print the TOTAL lines% for the job log (column 10 of the TOTAL row); the pipeline badge comes from `coverage summary`
+    - llvm-cov-22 report build/vcpkg/Debug/back_tests build/vcpkg/Debug/common_tests --instr-profile=build/vcpkg/coverage.profdata --ignore-filename-regex='vcpkg_installed|/usr/|build/|/tests/' | awk '/^TOTAL/ {printf "lines:%s\n", $10}'
   artifacts:
     when: always
     reports:
@@ -40,10 +55,9 @@ front test:
   extends:
     - .test-job
     - .install-job
-    - .merge-rules
+    - .test-rules
   script:
-    - npx vitest run --reporter=default --reporter=junit --outputFile.junit=front-junit.xml --coverage.enabled=true --coverage.provider=v8 --coverage.reporter=cobertura --coverage.reporter=text-summary --coverage.reportsDirectory=coverage/front
-  coverage: /^Lines\s*:\s*([^%]+)/
+    - npx vitest run --reporter=default --reporter=junit --outputFile.junit=front-junit.xml --coverage.enabled=true --coverage.provider=v8 --coverage.include='front/**/*.js' --coverage.exclude='front/tests/**' --coverage.exclude='front/rollup*.js' --coverage.exclude='front/sw.js' --coverage.reporter=cobertura --coverage.reporter=text-summary --coverage.reportsDirectory=coverage/front
   artifacts:
     when: always
     reports:
@@ -54,3 +68,135 @@ front test:
     paths:
       - front-junit.xml
       - coverage/front/cobertura-coverage.xml
+
+# Playwright e2e suite (tests/e2e/) against a tunnelpp tunnel of the debug build.
+# Needs the GitLab variables TUNNELPP_TOKEN (tunnel auth), SUPER_ADMIN_PASSWORD and E2E_USER_PASSWORD
+# (fresh data dir per job: they become the seeded accounts' passwords through the first-connection flow,
+# see tests/e2e/README.md — the globalSetup seeds the deterministic dataset through the real API).
+e2e test:
+  image: $CONTAINER_CI_IMAGE
+  extends:
+    - .test-job
+    - .install-job
+    - .test-rules
+    - .fetch-test-fixtures # test video fixtures from the generic packages registry into test-fixtures/
+    - .debug-build-cache
+    - .cmake-configure-debug
+  needs:
+    - job: debug build
+  # extends does not merge arrays: compose the before_scripts explicitly
+  before_script:
+    - !reference [.install-job, before_script]
+    - !reference [.fetch-test-fixtures, before_script]
+    - !reference [.cmake-configure-debug, before_script]
+  variables:
+    # Unique subdomain per job run: CI_JOB_ID is unique across pipelines, so two concurrent pipelines
+    # of the same MR never collide (the fixed `video` subdomain is used by the local/long-lived tunnels)
+    E2E_TUNNEL_SUBDOMAIN: e2e-$CI_JOB_ID
+    E2E_BASE_URL: https://e2e-$CI_JOB_ID.tunnel.ouyoka.dev
+    # The script below starts the back + tunnel itself; the Playwright globalSetup only waits for the URL
+    E2E_SKIP_SPAWN: '1'
+    # Seeding goes through the tunnel: multipart uploads and compressed responses work through the
+    # tunnelpp proxy since @theo-dep/tunnelpp 0.1.0-alpha.12 (tunnelpp issues #36 and #40)
+    E2E_SEED_BASE_URL: '$E2E_BASE_URL'
+  script:
+    # Browsers + system libs are baked into the CI image (container/ci.containerfile, PLAYWRIGHT_BROWSERS_PATH=/ms-playwright);
+    # this stays as a no-op safety net for images built before that
+    - npx playwright install --with-deps chromium firefox webkit
+    # dev service worker served by the debug back at /sw.js (same as `just build-dev-sw`)
+    - npx rollup -c front/rollup-sw-dev.config.js
+    # libs (common, back_common) come from the debug build cache; only link the back executable here
+    - cmake --build --preset vcpkg-debug --parallel --target back
+    # Fresh DATA_DIR per job: the e2e suite never touches a dev database
+    - export DATA_DIR="$(mktemp -d)"
+    # the debug back is coverage-instrumented (ENABLE_COVERAGE=ON). No %c continuous mode: this clang
+    # runtime leaves the profraw empty (no __llvm_profile_counter_bias). Normal %p mode instead, and
+    # the SIGTERM handler in back/main.cpp flushes the profraw when we stop the server below.
+    - mkdir -p build/vcpkg/profraw
+    - export LLVM_PROFILE_FILE="$CI_PROJECT_DIR/build/vcpkg/profraw/e2e-%p.profraw"
+    - ./build/vcpkg/Debug/back > back-e2e.log 2>&1 &
+    - BACK_PID=$!
+    - npx tunnelpp-client --server wss://tunnel.ouyoka.dev --token "$TUNNELPP_TOKEN" --local http://127.0.0.1:8080 --subdomain "$E2E_TUNNEL_SUBDOMAIN" > tunnel-e2e.log 2>&1 &
+    - |
+      node -e '
+      const url = process.env.E2E_BASE_URL + "/api/refresh";
+      (async () => {
+        for (let i = 0; i < 90; i++) {
+          try {
+            const r = await fetch(url);
+            if (r.status === 200 && Array.isArray((await r.json()).videos)) { console.log("tunnel ready:", process.env.E2E_BASE_URL); process.exit(0); }
+          } catch {}
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+        console.error("tunnel did not answer:", url);
+        process.exit(1);
+      })();
+      '
+      code=$?
+      if [ $code -ne 0 ]; then echo "--- tunnel-e2e.log ---"; cat tunnel-e2e.log; echo "--- back-e2e.log ---"; cat back-e2e.log; exit 1; fi
+    # reporters (list + junit@e2e-junit.xml + html) come from playwright.config.js
+    - npx playwright test
+    # stop the back cleanly so its SIGTERM handler writes the profraw, then merge it into lcov
+    - kill -TERM "$BACK_PID" 2>/dev/null || true
+    - wait "$BACK_PID" 2>/dev/null || true
+    # merge the back's profraw into lcov, same pipeline as `back test`
+    - llvm-profdata-22 merge -sparse build/vcpkg/profraw/e2e-*.profraw -o build/vcpkg/e2e-coverage.profdata
+    - llvm-cov-22 export --format=lcov ./build/vcpkg/Debug/back --instr-profile=build/vcpkg/e2e-coverage.profdata --ignore-filename-regex='vcpkg_installed|/usr/|build/|/tests/' > e2e-back.lcov
+    # the front V8 coverage (chromium project, collected by tests/e2e/test.js) lands in coverage/front-e2e/lcov.info
+    # via globalTeardown; merge it with the back lcov into a single cobertura report (one coverage_report per job)
+    - node tests/scripts/merge-lcov.mjs e2e-coverage.lcov e2e-back.lcov coverage/front-e2e/lcov.info
+    - lcov_cobertura e2e-coverage.lcov -b "$CI_PROJECT_DIR" -o e2e-coverage.xml
+    # print the TOTAL lines% for the job log; the pipeline badge comes from `coverage summary`
+    - llvm-cov-22 report ./build/vcpkg/Debug/back --instr-profile=build/vcpkg/e2e-coverage.profdata --ignore-filename-regex='vcpkg_installed|/usr/|build/|/tests/' | awk '/^TOTAL/ {printf "lines:%s\n", $10}'
+  artifacts:
+    when: always
+    reports:
+      junit: e2e-junit.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: e2e-coverage.xml
+    paths:
+      - e2e-junit.xml
+      - e2e-coverage.xml
+      - playwright-report/
+      - test-results/
+      - tunnel-e2e.log
+      - back-e2e.log
+
+# Single source for the pipeline coverage badge: GitLab averages the `coverage:` values of all jobs,
+# which is meaningless across back/front/e2e. Only this job declares `coverage:`; it aggregates the
+# three cobertura reports weighted by line count (the detailed per-job reports stay in the MR
+# coverage widget via their coverage_report artifacts).
+coverage summary:
+  stage: test
+  image: $CONTAINER_CI_IMAGE
+  extends:
+    - .test-rules
+    - .dev-tags
+  needs:
+    - job: back test
+      artifacts: true
+    - job: front test
+      artifacts: true
+    - job: e2e test
+      artifacts: true
+  script:
+    - node tests/scripts/coverage-summary.mjs back-coverage.xml coverage/front/cobertura-coverage.xml e2e-coverage.xml | tee coverage-summary.txt
+  coverage: /^lines\s*:\s*([^%]+)/
+  artifacts:
+    paths:
+      - coverage-summary.txt
+
+# MR gate: fail the pipeline if the aggregate coverage drops below the last successful default-branch
+# pipeline (COVERAGE_GATE_TOLERANCE percentage points of slack, default 0.5, to absorb run-to-run noise).
+coverage gate:
+  stage: test
+  image: $CONTAINER_CI_IMAGE
+  extends:
+    - .merge-rules
+    - .dev-tags
+  needs:
+    - job: coverage summary
+      artifacts: true
+  script:
+    - node tests/scripts/coverage-gate.mjs coverage-summary.txt

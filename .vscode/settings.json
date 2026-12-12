@@ -14,6 +14,7 @@
     "*compose*.yml": "dockercompose",
     "*gitlab*.yml": "yaml",
     "**/.gitlab-ci/*.yml": "yaml",
+    "**/*.yaml": "yaml",
     "*.containerignore": "ignore",
     "*.dockerignore": "ignore",
     "Justfile": "makefile"

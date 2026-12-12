@@ -27,7 +27,6 @@ RUN apt-get -qq update && \
         clang-tidy-22 \
         cmake \
         curl \
-        gcovr \
         git \
         libclang-rt-22-dev \
         libtool \
@@ -39,6 +38,7 @@ RUN apt-get -qq update && \
         npm \
         pkg-config \
         python3 \
+        python3-pip \
         tar \
         unzip \
         zip \
@@ -46,6 +46,10 @@ RUN apt-get -qq update && \
 
 RUN update-alternatives --install /usr/bin/clang clang /usr/bin/clang-22 100 && \
     update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-22 100
+
+# lcov -> cobertura XML converter for the `back test` coverage report (llvm-cov export has no
+# cobertura format). --break-system-packages: Ubuntu 26.04 marks the system python externally managed.
+RUN pip3 install --break-system-packages lcov_cobertura
     
 RUN RT_DIR=/usr/lib/llvm-22/lib/clang/22/lib && \
     mkdir -p ${RT_DIR}/x86_64-pc-linux-gnu && \
@@ -53,4 +57,19 @@ RUN RT_DIR=/usr/lib/llvm-22/lib/clang/22/lib && \
         base=$(basename "$f" | sed 's/-x86_64//'); \
         ln -sf "$f" "${RT_DIR}/x86_64-pc-linux-gnu/${base}"; \
     done
+
+# Playwright browsers for the `e2e test` job, baked so jobs neither download browsers nor run apt at
+# runtime. RUN executes as root, so `playwright install --with-deps` calls apt-get directly (no sudo).
+# The browsers are pinned to this repo's @playwright/test via package-lock.json.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+# WORKDIR is required: running npm in / triggers arborist's
+# "Tracker \"idealTree\" already exists" bug (npm/cli#7596).
+WORKDIR /opt/playwright-browsers
+COPY package.json package-lock.json ./
+COPY tests/scripts/install-playwright-browsers.sh /usr/local/bin/
+# One install per browser, each with retries (see the script): `--with-deps` runs
+# apt-get update internally, which fails on a mid-sync Ubuntu mirror.
+RUN npm ci --ignore-scripts && \
+    install-playwright-browsers.sh && \
+    rm -rf node_modules package.json package-lock.json
 

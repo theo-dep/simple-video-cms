@@ -26,3 +26,12 @@ docker build:
   script:
     - docker build -f container/Containerfile -t $CONTAINER_TEST_IMAGE dist
     - docker push $CONTAINER_TEST_IMAGE
+
+docker tunnelpp build:
+  stage: build
+  extends:
+    - .docker-job
+    - .merge-rules
+  script:
+    - docker build -f container/tunnel.containerfile -t $CONTAINER_TUNNEL_IMAGE .
+    - docker push $CONTAINER_TUNNEL_IMAGE

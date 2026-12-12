@@ -4,7 +4,6 @@
 #include "stringutils.h"
 
 #include <chrono>
-#include <sstream>
 
 namespace logging
 {
@@ -28,17 +27,17 @@ void logging::init(const std::filesystem::path& log_file_path)
 
 std::string logging::time_local()
 {
-    const std::chrono::time_point p{ std::chrono::system_clock::now() };
-    const std::time_t t{ std::chrono::system_clock::to_time_t(p) };
-
-    std::stringstream ss;
-    ss << std::put_time(std::localtime(&t), "%d/%b/%Y:%H:%M:%S %z");
-    return ss.str();
+    // C++20 chrono time zone database: thread-safe and standard, unlike std::localtime
+    // (shared static buffer) or the POSIX-only localtime_r
+    const std::chrono::zoned_time zt{ std::chrono::current_zone(), std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()) };
+    return std::format("{:%d/%b/%Y:%H:%M:%S %z}", zt);
 }
 
 void logging::raw_log(const std::string& message)
 {
-    logger() << message << '\n';
+    // one single << call per line: each operator<< takes the lock separately,
+    // chaining them would let concurrent threads interleave their lines
+    logger() << message + '\n';
 }
 
 logging::info<std::string>::info(const std::string& message, const std::source_location& location)
@@ -56,8 +55,8 @@ logging::debug<std::string>::debug(const std::string& message, const std::source
 #ifdef DEBUG_LOG
     info<std::string>{ message, location };
 #else
-    (void)message;
-    (void)location;
+    std::ignore = message;
+    std::ignore = location;
 #endif
 }
 
@@ -76,8 +75,13 @@ logging::Logger::Logger()
                 flush();
 
                 if (is_max_log_reached()) {
-                    _log_file.close();
-                    open(_log_file_path);
+                    std::filesystem::path log_file_path;
+                    {
+                        const std::scoped_lock lock{ _mutex };
+                        log_file_path = _log_file_path;
+                    }
+                    close();
+                    open(log_file_path);
                 }
 
                 using namespace std::chrono_literals;
@@ -105,25 +109,40 @@ void logging::Logger::open(const std::filesystem::path& log_file_path)
         return;
     }
 
-    _log_file_path = log_file_path;
-    ++_log_file_id;
+    std::filesystem::path id_file_path;
+    {
+        const std::scoped_lock lock{ _mutex };
+        if (_log_file.is_open()) {
+            _log_file.close();
+        }
+        _log_file_path = log_file_path;
+        ++_log_file_id;
 
-    if (_log_file_id > max_log_file_id)
-        _log_file_id = 1;
+        if (_log_file_id > max_log_file_id)
+            _log_file_id = 1;
 
-    _log_file.open(log_id_file_path());
-    _latest_time_check = std::filesystem::file_time_type::clock::now();
+        id_file_path = log_id_file_path_unlocked();
+        _log_file.open(id_file_path);
+        _latest_time_check = std::filesystem::file_time_type::clock::now();
+    }
 
-    logging::info{ R"(Log open at "{}")", log_id_file_path().c_str() };
+    logging::info{ R"(Log open at "{}")", id_file_path.c_str() };
 }
 
 std::filesystem::path logging::Logger::log_id_file_path() const
+{
+    const std::scoped_lock lock{ _mutex };
+    return log_id_file_path_unlocked();
+}
+
+std::filesystem::path logging::Logger::log_id_file_path_unlocked() const
 {
     return _log_file_path.string() + '.' + su::int_to_string(static_cast<int>(_log_file_id));
 }
 
 void logging::Logger::flush()
 {
+    const std::scoped_lock lock{ _mutex };
     if (_log_file.is_open()) {
         _log_file.flush();
     }
@@ -131,32 +150,51 @@ void logging::Logger::flush()
     std::clog.flush();
 }
 
+void logging::Logger::close()
+{
+    const std::scoped_lock lock{ _mutex };
+    if (_log_file.is_open()) {
+        _log_file.close();
+    }
+}
+
 bool logging::Logger::is_max_log_reached()
 {
-    if (!_log_file.is_open())
-        return false;
-
-    std::error_code error_code;
-    const std::filesystem::file_time_type last_log_written{ std::filesystem::last_write_time(log_id_file_path(), error_code) };
-    if (error_code) {
-        logging::error{ R"(Fail to get the log last write time of "{}": {})", log_id_file_path().string(), error_code.message() };
-        return false;
-    }
-
-    const std::chrono::duration elapsed{ last_log_written - _latest_time_check };
-    if (std::chrono::duration_cast<std::chrono::hours>(elapsed).count() >= hour_to_check) {
-        _latest_time_check = last_log_written;
-
-        const std::uintmax_t log_bytes_size{ std::filesystem::file_size(log_id_file_path(), error_code) };
-        if (error_code) {
-            logging::error{ R"(Fail to get the log size of "{}": {} ({}))", log_id_file_path().string(), error_code.message(), error_code.value() };
+    std::filesystem::path path;
+    std::filesystem::file_time_type latest_time_check;
+    {
+        const std::scoped_lock lock{ _mutex };
+        if (!_log_file.is_open())
             return false;
-        }
-
-        return (log_bytes_size >= bytes_to_check);
+        path = log_id_file_path_unlocked();
+        latest_time_check = _latest_time_check;
     }
 
-    return false;
+    // the filesystem checks and the error logs run without the lock: they touch no shared state
+    // (logging goes through operator<<, which takes the lock itself)
+    std::error_code error_code;
+    const std::filesystem::file_time_type last_log_written{ std::filesystem::last_write_time(path, error_code) };
+    if (error_code) {
+        logging::error{ R"(Fail to get the log last write time of "{}": {})", path.string(), error_code.message() };
+        return false;
+    }
+
+    const std::chrono::duration elapsed{ last_log_written - latest_time_check };
+    if (std::chrono::duration_cast<std::chrono::hours>(elapsed).count() < hour_to_check)
+        return false;
+
+    {
+        const std::scoped_lock lock{ _mutex };
+        _latest_time_check = last_log_written;
+    }
+
+    const std::uintmax_t log_bytes_size{ std::filesystem::file_size(path, error_code) };
+    if (error_code) {
+        logging::error{ R"(Fail to get the log size of "{}": {} ({}))", path.string(), error_code.message(), error_code.value() };
+        return false;
+    }
+
+    return (log_bytes_size >= bytes_to_check);
 }
 
 inline logging::Logger& logging::logger()
@@ -167,6 +205,8 @@ inline logging::Logger& logging::logger()
 
 inline void logging::log(const std::string& type, const std::source_location& location, const std::string& message)
 {
-    logger() << type << " - " << time_local() << " - " << message << " - " << light_function_name(location)
-             << " (" << location.file_name() << ":" << location.line() << ")" << '\n';
+    // the whole line is built first and written with one single << call:
+    // each operator<< takes the lock separately, chaining them would let
+    // concurrent threads interleave their lines
+    logger() << std::format("{} - {} - {} - {} ({}:{})\n", type, time_local(), message, light_function_name(location), location.file_name(), location.line());
 }

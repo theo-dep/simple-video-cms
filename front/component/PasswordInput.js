@@ -10,12 +10,17 @@ export function PasswordInput({ name, placeholder, autofocus, onKeydown }) {
   const [value, setValue] = useState('');
   const [visible, setVisible] = useState(false);
   const inputRef = useRef(null);
+  const hideTimeoutRef = useRef(null);
 
   useEffect(() => {
     if (autofocus) {
       setTimeout(() => inputRef.current?.focus(), 0);
     }
   }, [autofocus]);
+
+  useEffect(() => {
+    return () => clearTimeout(hideTimeoutRef.current);
+  }, []);
 
   function handleKeydown(e) {
     if (e.key === 'Enter') {
@@ -27,7 +32,8 @@ export function PasswordInput({ name, placeholder, autofocus, onKeydown }) {
 
   function handleClickVisible() {
     setVisible(!visible);
-    setTimeout(() => setVisible(false), 5 * 1000);
+    clearTimeout(hideTimeoutRef.current);
+    hideTimeoutRef.current = setTimeout(() => setVisible(false), 5 * 1000);
   }
 
   return html`

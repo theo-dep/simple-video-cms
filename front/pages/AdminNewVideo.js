@@ -55,9 +55,10 @@ export default function AdminNewVideo() {
 
   function onFileChange(e) {
     const file = e.target.files[0];
+    if (!file) return; // file dialog cancelled
     setFileName(file.name);
 
-    if (!title.value) {
+    if (!title) {
       setTitle(file.name.replace(/\.[^/.]+$/, ''));
     }
     e.target.closest('.file-drop-area')?.classList.remove('is-active');

@@ -28,9 +28,10 @@ async function load(target, apiCall, ...apiParam) {
   if (!request) {
     request = apiCall(...apiParam);
     inFlightRequests.set(key, request);
-    request.finally(() => {
+    const cleanup = () => {
       if (inFlightRequests.get(key) === request) inFlightRequests.delete(key);
-    });
+    };
+    request.then(cleanup, cleanup);
   }
 
   const token = (loadTokens.get(target) ?? 0) + 1;
@@ -90,10 +91,10 @@ async function addValue(list, apiCall, value) {
 async function updateValue(list, apiCall, id, value) {
   const current = list.value?.find((l) => String(l.id) === String(id));
   value = value.trim();
-  if (current !== null && current.name !== value) {
+  if (current != null && current.name !== value) {
     validateText(value);
     await apiCall(id, value);
-    list.value = list.value.map((l) => (String(l.id) === id ? { ...l, name: value } : l)).sort((a, b) => a.name.localeCompare(b.name));
+    list.value = list.value.map((l) => (String(l.id) === String(id) ? { ...l, name: value } : l)).sort((a, b) => a.name.localeCompare(b.name));
   }
 }
 

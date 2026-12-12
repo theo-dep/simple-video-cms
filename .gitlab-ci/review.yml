@@ -1,0 +1,92 @@
+include:
+  - local: /.gitlab-ci/common.yml
+  - local: /.gitlab-ci/docker.yml
+
+# Review app per MR. The `needs` on the docker jobs makes it start as soon as the
+# images are pushed, in parallel with the test stage: reviewers don't wait for the tests.
+
+# Both review jobs must land on the SAME runner: `stop review` removes the containers,
+# volume and network that `deploy review` created on that runner's docker daemon.
+# With several runners matching the generic tags, GitLab picks any of them per job —
+# so the review jobs get a dedicated `review` tag that exactly one runner carries.
+.review-tags:
+  tags:
+    - linux
+    - docker
+    - review
+
+deploy review:
+  stage: review
+  extends:
+    - .merge-rules
+    - .docker-job
+    - .review-tags
+  needs:
+    - job: docker build
+    - job: docker tunnelpp build
+  before_script:
+    - !reference [.docker-job, before_script]
+    - apk add --no-cache bash
+  variables:
+    # clone (not none): the demo seed streams tests/ from the checkout into the seed container
+    GIT_STRATEGY: clone
+    CONTAINER_NAME: review-$CI_COMMIT_REF_SLUG
+    NETWORK_NAME: review-$CI_COMMIT_REF_SLUG
+    TUNNEL_NAME: review-$CI_COMMIT_REF_SLUG-tunnel
+    DATA_VOLUME: review-$CI_COMMIT_REF_SLUG-data
+  script:
+    - docker pull $CONTAINER_TEST_IMAGE
+    - docker rm -f "$TUNNEL_NAME" "$CONTAINER_NAME" || true
+    # fresh demo database on every deploy: drop the previous data volume
+    - docker volume rm "$DATA_VOLUME" || true
+    - docker network create "$NETWORK_NAME" || true
+    - docker volume create "$DATA_VOLUME"
+    - docker run -d --init --name "$CONTAINER_NAME" --network "$NETWORK_NAME" --volume "$DATA_VOLUME":/server/data $CONTAINER_TEST_IMAGE
+    # Seed the review database with the demo-1.0.0 fixtures through the real API
+    # (tests/scripts/seed-review-app.sh -> seed-demo-app.sh): the job image has no node and bind
+    # mounts don't cross the dind boundary, so tests/ is streamed into a one-off CI image
+    # container on the review network.
+    - docker pull $CONTAINER_CI_IMAGE
+    - tests/scripts/seed-review-app.sh
+    - |
+      docker pull $CONTAINER_TUNNEL_IMAGE
+      docker run -d --init --name "$TUNNEL_NAME" --network "$NETWORK_NAME" $CONTAINER_TUNNEL_IMAGE --server wss://tunnel.ouyoka.dev --token "$TUNNELPP_TOKEN" --local "http://$CONTAINER_NAME:8080"
+      for i in $(seq 1 60); do
+        TUNNEL_URL=$(docker logs "$TUNNEL_NAME" 2>&1 | grep -oE 'https://[^ ]+' | head -n1 || true)
+        [ -n "$TUNNEL_URL" ] && break
+        sleep 1
+      done
+      if [ -z "$TUNNEL_URL" ]; then
+        docker logs "$TUNNEL_NAME"
+        echo "the tunnelpp client did not report a public URL"
+        exit 1
+      fi
+      export TUNNEL_URL
+      echo "Tunnel ready on $TUNNEL_URL"
+  environment:
+    name: review/$CI_COMMIT_REF_NAME
+    url: $TUNNEL_URL
+    on_stop: stop review
+    auto_stop_in: 1 week
+
+stop review:
+  stage: review
+  when: manual
+  extends:
+    - .merge-rules
+    - .docker-job
+    - .review-tags
+  variables:
+    GIT_STRATEGY: none
+    CONTAINER_NAME: review-$CI_COMMIT_REF_SLUG
+    NETWORK_NAME: review-$CI_COMMIT_REF_SLUG
+    TUNNEL_NAME: review-$CI_COMMIT_REF_SLUG-tunnel
+    DATA_VOLUME: review-$CI_COMMIT_REF_SLUG-data
+  script:
+    - docker rm -f "$TUNNEL_NAME" "$CONTAINER_NAME" || true
+    - docker volume rm "$DATA_VOLUME" || true
+    - docker network rm "$NETWORK_NAME" || true
+    - docker rmi $CONTAINER_TEST_IMAGE $CONTAINER_TUNNEL_IMAGE || true
+  environment:
+    name: review/$CI_COMMIT_REF_NAME
+    action: stop

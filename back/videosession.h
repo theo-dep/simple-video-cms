@@ -6,6 +6,8 @@
 #include <string>
 #include <unordered_map>
 
+// Video streaming sessions: in-memory store of the anti-download playback
+// sessions (jump limits, sink counter, inactivity expiry).
 class VideoSession
 {
 public:
@@ -22,13 +24,13 @@ public:
     VideoSession& operator=(VideoSession&&) = delete;
 
     // Creates a session and returns its id
-    const std::string& add_session(const std::string& video_id);
-    bool has_session(const std::string& session_id, const std::string& video_id) const;
+    [[nodiscard]] const std::string& add_session(const std::string& video_id);
+    [[nodiscard]] bool has_session(const std::string& session_id, const std::string& video_id) const;
     void start_session(const std::string& session_id, const std::string& video_id);
     void reset_session(const std::string& session_id, const std::string& video_id);
     void clear_session(const std::string& session_id, const std::string& video_id);
 
-    bool validate_segment_access(const std::string& session_id, const std::string& video_id, const std::string& segment);
+    [[nodiscard]] bool validate_segment_access(const std::string& session_id, const std::string& video_id, const std::string& segment);
 
 private:
     bool is_expired(const std::chrono::system_clock::time_point& time) const;

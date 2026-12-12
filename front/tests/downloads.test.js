@@ -1,8 +1,11 @@
+import { render } from '@testing-library/preact';
+import { h } from 'preact';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
-import { mergeDownloads } from '../pages/Downloads.js';
+import Downloads, { mergeDownloads } from '../pages/Downloads.js';
 import { withCacheBadges } from '../component/VideoList.js';
 import { refreshCachedVideos, cache } from '../store/cache.js';
+import { user } from '../store/auth.js';
 
 vi.mock('../store/wb.js', async (importOriginal) => {
   const actual = await importOriginal();
@@ -14,6 +17,17 @@ vi.mock('../store/wb.js', async (importOriginal) => {
     },
   };
 });
+
+const videoListMock = vi.hoisted(() => vi.fn(() => null));
+
+// stub the layout components: only the props passed to VideoList are under test
+vi.mock('../component/VideoList.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, VideoList: videoListMock };
+});
+vi.mock('../component/Footer.js', () => ({ Footer: () => null }));
+vi.mock('../component/StorageIndicator.js', () => ({ StorageIndicator: () => null }));
+vi.mock('../component/ClearCacheButtons.js', () => ({ ClearCacheButtons: () => null }));
 
 import { swApi } from '../store/wb.js';
 
@@ -88,6 +102,33 @@ describe('mergeDownloads', () => {
     const merged = mergeDownloads([], autoVideos, allVideos);
 
     expect(merged[0]).toMatchObject({ title: 'Birthday', date: '2024-03-12', location: 'Home' });
+  });
+});
+
+describe('Downloads page', () => {
+  beforeEach(() => {
+    user.videos.value = [];
+    videoListMock.mockReset();
+  });
+
+  it('renders the merged offline and auto-cached videos in the video list', () => {
+    cache.videos.value = [{ id: 1, title: 'Downloaded clip', playlistUrl: '/api/video/1/playlist', segmentUrls: [] }];
+    cache.autoVideos.value = [{ id: 2, cachedSegments: 3, totalSegments: 10 }];
+    user.videos.value = [
+      { id: 1, title: 'Holiday' },
+      { id: 2, title: 'Birthday' },
+    ];
+
+    render(h(Downloads, {}));
+
+    expect(videoListMock).toHaveBeenCalledTimes(1);
+    const props = videoListMock.mock.calls[0][0];
+    expect(props.title).toBe('Downloads');
+    expect(props.videos).toHaveLength(2);
+    // offline downloads win over the user metadata
+    expect(props.videos[0]).toMatchObject({ id: 1, title: 'Downloaded clip' });
+    // auto-cached videos are enriched with the user metadata
+    expect(props.videos[1]).toMatchObject({ id: 2, title: 'Birthday' });
   });
 });
 

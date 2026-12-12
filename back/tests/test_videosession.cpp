@@ -29,7 +29,7 @@ TEST_CASE("VideoSession::has_session")
 
     SECTION("is false for an unknown session")
     {
-        video_session.add_session("v1");
+        std::ignore = video_session.add_session("v1");
         REQUIRE_FALSE(video_session.has_session("unknown", "v1"));
     }
 
@@ -160,11 +160,35 @@ TEST_CASE("VideoSession::session expiry is based on inactivity")
     }
 }
 
+TEST_CASE("VideoSession::start_session")
+{
+    VideoSession video_session;
+
+    SECTION("starts the session of the video")
+    {
+        const std::string session{ video_session.add_session("v1") };
+        video_session.start_session(session, "v1");
+
+        // a started session tolerates segment jumps without getting banned
+        REQUIRE(video_session.validate_segment_access(session, "v1", "video_000.ts"));
+        REQUIRE(video_session.validate_segment_access(session, "v1", "video_010.ts"));
+        REQUIRE(video_session.validate_segment_access(session, "v1", "video_020.ts"));
+    }
+
+    SECTION("does nothing for an unknown session")
+    {
+        video_session.start_session("unknown", "v1");
+
+        REQUIRE_FALSE(video_session.has_session("unknown", "v1"));
+    }
+}
+
 TEST_CASE("VideoSession::reset_session")
 {
+    VideoSession video_session;
+
     SECTION("resets segment history and allows playback from beginning")
     {
-        VideoSession video_session;
         const std::string session{ video_session.add_session("v1") };
         video_session.start_session(session, "v1");
 
@@ -174,6 +198,13 @@ TEST_CASE("VideoSession::reset_session")
         video_session.reset_session(session, "v1");
 
         REQUIRE(video_session.validate_segment_access(session, "v1", "video_000.ts"));
+    }
+
+    SECTION("does nothing for an unknown session")
+    {
+        video_session.reset_session("unknown", "v1");
+
+        REQUIRE_FALSE(video_session.has_session("unknown", "v1"));
     }
 }
 

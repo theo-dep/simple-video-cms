@@ -9,16 +9,15 @@ void filesystem::set_current_path(std::span<const char*> args)
     std::filesystem::current_path(std::filesystem::path(args.at(0)).parent_path());
 }
 
-const std::filesystem::path& filesystem::data_path()
+std::filesystem::path filesystem::data_path(const std::string& data_dir, const std::filesystem::path& base)
 {
-    static const std::filesystem::path data_path{ std::filesystem::current_path() / "data" };
-    return data_path;
+    const std::filesystem::path dir{ data_dir };
+    return dir.is_absolute() ? dir : base / dir;
 }
 
-const std::filesystem::path& filesystem::logs_path()
+std::filesystem::path filesystem::logs_path(const std::filesystem::path& data_dir)
 {
-    static const std::filesystem::path logs_path{ data_path() / "logs" };
-    return logs_path;
+    return data_dir / "logs";
 }
 
 bool filesystem::create(const std::filesystem::path& path)
@@ -80,6 +79,10 @@ std::string filesystem::read_file(const std::filesystem::path& path)
 {
     // https://insanecoding.blogspot.com/2011/11/how-to-read-in-file-in-c.html
     std::ifstream file(path, std::ios::in | std::ios::binary | std::ios::ate);
+    if (!file) {
+        return {};
+    }
+
     const std::size_t file_length{ static_cast<std::size_t>(file.tellg()) };
     return read_file(path, 0, file_length);
 }

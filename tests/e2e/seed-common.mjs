@@ -1,0 +1,90 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { api, envValue, repoRoot } from './helpers.js';
+
+// Shared building blocks for the seed scripts: seed.mjs (deterministic e2e dataset) and
+// seed-demo.mjs (demo dataset of the GitLab review app). Every call goes through the real API
+// at `base` (seedBaseURL(): the tunnel in a Playwright run, the local back standalone).
+
+export function e2eUserPassword() {
+  const password = envValue('E2E_USER_PASSWORD');
+  if (!password) {
+    throw new Error(
+      'E2E_USER_PASSWORD is not set. Export it (export E2E_USER_PASSWORD=...) or put it in the root .env (see tests/.env.example) — ' +
+        'the seed scripts log in as the seeded test user with it. Never hardcode a real password in the repo.'
+    );
+  }
+  return password;
+}
+
+// Create a named entry if missing (list + add endpoints), return its id. Idempotent.
+export async function ensureNamed(cookie, listPath, addPath, name, base) {
+  const listRes = await api(listPath, { cookie, base });
+  if (listRes.status !== 200) throw new Error(`GET ${listPath} failed: HTTP ${listRes.status} ${listRes.text}`);
+  const existing = (listRes.json ?? []).find((e) => e.name === name);
+  if (existing) return existing.id;
+  const addRes = await api(addPath, { method: 'POST', form: { name }, cookie, base });
+  if (addRes.status !== 200) throw new Error(`POST ${addPath} failed: HTTP ${addRes.status} ${addRes.text}`);
+  return addRes.json.id;
+}
+
+// Plain test user with the known E2E_USER_PASSWORD: created if missing, else its password is
+// reset so the known password always works. Idempotent.
+export async function ensureUser(cookie, username, base) {
+  const password = e2eUserPassword();
+  const userListRes = await api('/api/admin/user-list', { cookie, base });
+  if (userListRes.status !== 200) throw new Error(`GET /api/admin/user-list failed: HTTP ${userListRes.status} ${userListRes.text}`);
+  let user = (userListRes.json ?? []).find((u) => u.name === username);
+  if (!user) {
+    const addRes = await api('/api/admin/add-user', { method: 'POST', form: { username, groupIds: '', videoIds: '' }, cookie, base });
+    if (addRes.status !== 200) throw new Error(`POST /api/admin/add-user failed: HTTP ${addRes.status} ${addRes.text}`);
+    user = { id: addRes.json.id, name: username };
+  } else {
+    const resetRes = await api(`/api/admin/reset-user-password/${user.id}`, { method: 'POST', cookie, base });
+    if (resetRes.status !== 200) throw new Error(`POST /api/admin/reset-user-password/${user.id} failed: HTTP ${resetRes.status} ${resetRes.text}`);
+  }
+  const pwRes = await api('/api/add-password', {
+    method: 'POST',
+    form: { username, password, confirmPassword: password },
+    base,
+  });
+  if (pwRes.status !== 200) throw new Error(`add-password for "${username}" failed: HTTP ${pwRes.status} ${pwRes.text}`);
+  return user;
+}
+
+// Upload one video through the real multipart endpoint. Returns the new video id.
+export async function uploadVideo(cookie, { title, file, date = '2026-01-01', locationId, authorIds, tagIds, groupIds, userIds }, base) {
+  const form = new FormData();
+  form.append('title', title);
+  form.append('video', new Blob([readFileSync(file)]), path.basename(file));
+  form.append('date', date);
+  form.append('locationId', String(locationId ?? ''));
+  form.append('authorIds', authorIds ?? '');
+  form.append('tagIds', tagIds ?? '');
+  form.append('groupIds', groupIds ?? '');
+  form.append('userIds', userIds ?? '');
+  const res = await fetch(`${base}/api/admin/add-video`, { method: 'POST', headers: { cookie }, body: form });
+  const text = await res.text();
+  if (res.status !== 200) throw new Error(`POST /api/admin/add-video (${title}) failed: HTTP ${res.status} ${text}`);
+  return JSON.parse(text).id;
+}
+
+// Read the fixtures manifest of the versioned archive fetched by tests/scripts/fetch-test-fixtures.sh
+// (defaultDir: test-fixtures/ for the CI tier, test-fixtures-demo/ for the demo tier; override with
+// TEST_FIXTURES_DIR). Files are resolved BY ROLE through manifest.json — no hardcoded file names.
+export function loadFixtures(defaultDir, fetchHint) {
+  const fixtureDir = path.join(repoRoot, envValue('TEST_FIXTURES_DIR') || defaultDir);
+  const manifestPath = path.join(fixtureDir, 'manifest.json');
+  let manifest;
+  try {
+    manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  } catch (err) {
+    throw new Error(`cannot read ${manifestPath}: ${err.message} — ${fetchHint}`);
+  }
+  const fixtureFile = (role) => {
+    const entry = (manifest.files ?? []).find((f) => f.role === role);
+    if (!entry) throw new Error(`no fixture with role "${role}" in ${manifestPath} (roles: ${(manifest.files ?? []).map((f) => f.role).join(', ')})`);
+    return path.join(fixtureDir, entry.file);
+  };
+  return { entries: manifest.files ?? [], fixtureFile };
+}

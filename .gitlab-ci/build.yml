@@ -1,44 +1,40 @@
 include:
   - local: /.gitlab-ci/common.yml
 
-.build-job:
+debug build:
   stage: build
+  image: $CONTAINER_CI_IMAGE
   extends:
     - .install-job
-  script:
-    - cmake --preset vcpkg -DCMAKE_INSTALL_PREFIX=dist -DBUILD_TESTS=${BUILD_TESTS:-OFF} -DBUILD_COVERAGE=${BUILD_COVERAGE:-OFF}
-    - cmake --build --preset vcpkg-${BUILD} --parallel --target ${BUILD_TARGETS:-install}
-    - if [ "$BUILD" = "release" ]; then npx rollup -c front/rollup.config.js; fi
-
-debug build:
-  image: $CONTAINER_CI_IMAGE
-  extends:
-    - .build-job
     - .merge-rules
-  variables:
-    BUILD: debug
-    BUILD_TESTS: ON
-    BUILD_COVERAGE: ON
-    BUILD_TARGETS: back back_tests common_tests
-  artifacts:
-    expire_in: 3 days
-    name: debug
-    paths:
-      - build/vcpkg/Debug/back
-      - build/vcpkg/Debug/back_tests
-      - build/vcpkg/Debug/common_tests
-      - build/vcpkg/**/*.gcda
-      - build/vcpkg/**/*.gcno
+    - .debug-build-cache
+    - .cmake-configure-debug
+  cache:
+    policy: pull-push
+  # extends does not merge arrays: without this, .cmake-configure-debug's before_script would
+  # replace .install-job's (vcpkg bootstrap + npm ci would never run)
+  before_script:
+    - !reference [.install-job, before_script]
+    - !reference [.cmake-configure-debug, before_script]
+  script:
+    - cmake --build --preset vcpkg-debug --parallel --target common back_common
+    # vcpkg_installed is removed before the cache upload (cache:paths archives what exists at upload
+    # time, and cache:exclude does not exist in the GitLab schema). Consumers restore deps from the
+    # nuget binary cache (VCPKG_BINARY_SOURCES) at configure time.
+    - rm -rf build/vcpkg/vcpkg_installed
 
 release build:
+  stage: build
   image: $CONTAINER_CI_IMAGE
   extends:
-    - .build-job
+    - .install-job
   rules:
     - !reference [.merge-rules, rules]
     - !reference [.deploy-rules, rules]
-  variables:
-    BUILD: release
+  script:
+    - cmake --preset vcpkg -DCMAKE_INSTALL_PREFIX=dist -DBUILD_TESTS=OFF -DENABLE_COVERAGE=OFF -DENABLE_SANITIZERS=OFF
+    - cmake --build --preset vcpkg-release --parallel --target install
+    - npx rollup -c front/rollup.config.js
   artifacts:
     expire_in: 3 days
     name: dist
