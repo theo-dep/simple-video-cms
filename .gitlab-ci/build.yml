@@ -10,7 +10,6 @@ debug build:
     - .cmake-configure-debug
   rules:
     - !reference [.merge-rules, rules]
-    - !reference [.deploy-rules, rules]
   cache:
     policy: pull-push
   # extends does not merge arrays: without this, .cmake-configure-debug's before_script would

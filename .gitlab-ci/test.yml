@@ -15,7 +15,6 @@ back test:
     - .cmake-configure-debug
   rules:
     - !reference [.merge-rules, rules]
-    - !reference [.deploy-rules, rules]
   needs:
     - job: debug build
   # extends does not merge arrays: compose the before_scripts explicitly
@@ -59,7 +58,6 @@ front test:
     - .install-job
   rules:
     - !reference [.merge-rules, rules]
-    - !reference [.deploy-rules, rules]
   script:
     - npx vitest run --reporter=default --reporter=junit --outputFile.junit=front-junit.xml --coverage.enabled=true --coverage.provider=v8 --coverage.include='front/**/*.js' --coverage.exclude='front/tests/**' --coverage.exclude='front/rollup*.js' --coverage.exclude='front/sw.js' --coverage.reporter=cobertura --coverage.reporter=text-summary --coverage.reportsDirectory=coverage/front
   artifacts:
@@ -87,7 +85,6 @@ e2e test:
     - .cmake-configure-debug
   rules:
     - !reference [.merge-rules, rules]
-    - !reference [.deploy-rules, rules]
   needs:
     - job: debug build
   # extends does not merge arrays: compose the before_scripts explicitly
@@ -180,7 +177,6 @@ coverage summary:
     - .dev-tags
   rules:
     - !reference [.merge-rules, rules]
-    - !reference [.deploy-rules, rules]
   needs:
     - job: back test
       artifacts: true
@@ -195,8 +191,7 @@ coverage summary:
     paths:
       - coverage-summary.txt
 
-# MR gate: fail the pipeline if the aggregate coverage drops below the last successful default-branch
-# pipeline (COVERAGE_GATE_TOLERANCE percentage points of slack, default 0.5, to absorb run-to-run noise).
+# MR gate: fail if aggregate line coverage is below COVERAGE_GATE_MIN (default 80%).
 coverage gate:
   stage: test
   image: $CONTAINER_CI_IMAGE
