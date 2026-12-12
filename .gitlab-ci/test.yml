@@ -11,9 +11,11 @@ back test:
   extends:
     - .test-job
     - .install-job
-    - .test-rules
     - .debug-build-cache
     - .cmake-configure-debug
+  rules:
+    - !reference [.merge-rules, rules]
+    - !reference [.deploy-rules, rules]
   needs:
     - job: debug build
   # extends does not merge arrays: compose the before_scripts explicitly
@@ -55,7 +57,9 @@ front test:
   extends:
     - .test-job
     - .install-job
-    - .test-rules
+  rules:
+    - !reference [.merge-rules, rules]
+    - !reference [.deploy-rules, rules]
   script:
     - npx vitest run --reporter=default --reporter=junit --outputFile.junit=front-junit.xml --coverage.enabled=true --coverage.provider=v8 --coverage.include='front/**/*.js' --coverage.exclude='front/tests/**' --coverage.exclude='front/rollup*.js' --coverage.exclude='front/sw.js' --coverage.reporter=cobertura --coverage.reporter=text-summary --coverage.reportsDirectory=coverage/front
   artifacts:
@@ -78,10 +82,12 @@ e2e test:
   extends:
     - .test-job
     - .install-job
-    - .test-rules
     - .fetch-test-fixtures # test video fixtures from the generic packages registry into test-fixtures/
     - .debug-build-cache
     - .cmake-configure-debug
+  rules:
+    - !reference [.merge-rules, rules]
+    - !reference [.deploy-rules, rules]
   needs:
     - job: debug build
   # extends does not merge arrays: compose the before_scripts explicitly
@@ -171,8 +177,10 @@ coverage summary:
   stage: test
   image: $CONTAINER_CI_IMAGE
   extends:
-    - .test-rules
     - .dev-tags
+  rules:
+    - !reference [.merge-rules, rules]
+    - !reference [.deploy-rules, rules]
   needs:
     - job: back test
       artifacts: true
