@@ -9,7 +9,8 @@
 #   TEST_FIXTURES_SHA256        expected sha256 of the tar.gz
 #   TEST_FIXTURES_DIR           extraction directory (default test-fixtures/)
 #   TEST_FIXTURES_LOCAL_ARCHIVE local tar.gz to use instead of downloading (pre-upload testing)
-#   CI: JOB-TOKEN + CI_API_V4_URL + CI_PROJECT_ID; local: GITLAB_TOKEN from .env
+#   CI: JOB-TOKEN + CI_API_V4_URL + CI_PROJECT_ID; local: anonymous download (the package is
+#   public) — GITLAB_TOKEN from .env is only sent when present, and only required for uploads
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -52,7 +53,9 @@ else
   registry_coordinates
   url="$api_v4/projects/$project/packages/generic/test-video-fixtures/$version/$archive_name"
   echo "downloading $url"
-  curl --fail --silent --show-error --header "$auth_header" --output "$archive" "$url"
+  auth_args=()
+  if [ -n "$auth_header" ]; then auth_args=(--header "$auth_header"); fi
+  curl --fail --silent --show-error "${auth_args[@]}" --output "$archive" "$url"
 fi
 
 echo "$sha256  $archive" | sha256sum -c -

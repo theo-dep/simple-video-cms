@@ -5,8 +5,9 @@
 # run it against a dev back with E2E_SEED_BASE_URL.
 #
 # Steps: wait for GET /api/refresh, fetch the demo fixtures from the generic packages registry
-# (sha256-checked, JOB-TOKEN in CI / GITLAB_TOKEN in .env locally), then seed through the real API
-# with tests/e2e/seed-demo.mjs (real FFmpeg HLS conversion in the app, a few seconds for 6 clips).
+# (sha256-checked, anonymous download — the package is public; CI sends JOB-TOKEN), then seed
+# through the real API with tests/e2e/seed-demo.mjs (real FFmpeg HLS conversion in the app, a few
+# seconds for 6 clips).
 #
 # Configuration (environment):
 #   E2E_SEED_BASE_URL       where the app answers (default http://127.0.0.1:8080)

@@ -114,7 +114,7 @@ if [ "${TEST_FIXTURES_SKIP_UPLOAD:-0}" = "1" ]; then
   exit 0
 fi
 
-registry_coordinates
+registry_coordinates require_token
 url="$api_v4/projects/$project/packages/generic/test-video-fixtures/$version/$archive_name"
 echo "uploading to $url"
 curl --fail --silent --show-error --header "$auth_header" --upload-file "$work/$archive_name" "$url"

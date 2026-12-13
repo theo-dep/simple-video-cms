@@ -22,10 +22,11 @@ see `tests/scripts/SOURCES.md` for URLs and licences), served as a versioned
 
 - `tests/scripts/fetch-test-fixtures.sh` downloads it, checks the sha256 recorded in
   `tests/scripts/test-fixtures.env`, and extracts it into `test-fixtures/` (gitignored).
-  Locally it authenticates with `GITLAB_TOKEN` from the root `.env` (a GitLab PAT with
-  `read_package_registry` — never commit it; documented in `tests/.env.example`); in CI the
-  `e2e test` job uses `JOB-TOKEN` via the `.fetch-test-fixtures` template
-  (`.gitlab-ci/fixtures.yml`), no `just` involved.
+  The package is **public: the download is anonymous** — locally no `GITLAB_TOKEN` is needed
+  (one from the root `.env` is only sent when present); in CI the `e2e test` job sends
+  `JOB-TOKEN` via the `.fetch-test-fixtures` template (`.gitlab-ci/fixtures.yml`), no `just`
+  involved. `GITLAB_TOKEN` (a GitLab PAT with `write_package_registry`, documented in
+  `tests/.env.example`, never committed) is only required to **publish** an archive.
 - `tests/e2e/seed.mjs` reads `test-fixtures/manifest.json` and resolves the two videos **by role**
   (`public` / `restricted`), no hardcoded file names. `TEST_FIXTURES_DIR` overrides the
   extraction directory; `TEST_FIXTURES_ENV_FILE` selects another tier (e.g. the `demo-` one).
