@@ -16,14 +16,15 @@ what must be checked in the next pipeline.
 | `docker.yml`              | `.docker-job` (docker-in-docker, registry login), `docker build` of `container/Containerfile` from `dist/`, `docker tunnelpp build` of `container/tunnel.containerfile` from the repo root                                                                                        |
 | `test.yml`                | `back test` (Catch2 JUnit + ASan/UBSan + clang source-based coverage via llvm-cov), `front test` (Vitest JUnit + v8 coverage), `e2e test` (Playwright on chromium/firefox/webkit through a random tunnelpp subdomain)                                                             |
 | `fixtures.yml`            | `.fetch-test-fixtures`: hidden template, before_script downloads the versioned test video fixtures from the generic packages registry into `test-fixtures/` (JOB-TOKEN)                                                                                                           |
-| `lint.yml`                | `back lint` (clang-tidy through the `lint` preset), `front lint` (ESLint)                                                                                                                                                                                                         |
+| `lint.yml`                | `back lint` (clang-tidy through the `lint` preset + codequality report via `scripts/clang-tidy-codequality.mjs`), `front lint` (ESLint + codequality report via `eslint-formatter-gitlab`)                                                                                        |
+| `security.yml`            | SAST, SAST-IaC, secret detection, container scanning via the GitLab security templates (`AST_ENABLE_MR_PIPELINES: "true"` so they run on MR pipelines)                                                                                                                            |
 | `review.yml`              | review app per MR (`deploy review` + `stop review`: container + tunnelpp client, at a random `tunnel.ouyoka.dev` subdomain, database seeded with the `demo-1.0.0` fixtures via `tests/scripts/seed-demo-app.sh`); `needs` the docker jobs so it starts in parallel with the tests |
 | `deploy.yml`              | release image tagging, pre-production (default branch), production (manual, on tag)                                                                                                                                                                                               |
 | `vcpkg-asset-provider.sh` | vcpkg asset cache in the GitLab generic package registry (download once, then reuse)                                                                                                                                                                                              |
 
 ## When jobs run
 
-- Merge request pipelines (`.merge-rules`): CI image, builds, docker builds, tests, lints, review app.
+- Merge request pipelines (`.merge-rules`): CI image, builds, docker builds, tests, lints, security scanners, review app.
 - Default branch (`.deploy-rules`): CI image, release build, docker build, release image, deploy pre-production.
 - Tags (`.tag-rules`, manual): deploy production.
 - vcpkg binaries are cached in the project NuGet registry (`VCPKG_BINARY_SOURCES`), sources through the asset script:

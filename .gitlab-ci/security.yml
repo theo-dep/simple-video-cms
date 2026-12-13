@@ -1,0 +1,25 @@
+# Security scanners: SAST, SAST-IaC, secret detection, container scanning.
+# Templates default to the `test` stage (declared in /.gitlab-ci.yml).
+# AST_ENABLE_MR_PIPELINES makes them run on merge request pipelines too.
+
+include:
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/SAST-IaC.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/Container-Scanning.gitlab-ci.yml
+
+variables:
+  AST_ENABLE_MR_PIPELINES: 'true'
+
+# Scan the application image built and pushed by `docker build` (docker.yml).
+# CS_IMAGE is in the GitLab Container Registry: auth is automatic via
+# CI_JOB_TOKEN. CS_DOCKERFILE_PATH only serves remediation (mapping findings
+# to Dockerfile lines), so it must point at the app Containerfile, not the CI
+# toolchain image.
+container_scanning:
+  needs:
+    - job: docker build
+  variables:
+    GIT_STRATEGY: fetch
+    CS_IMAGE: $CONTAINER_TEST_IMAGE
+    CS_DOCKERFILE_PATH: container/Containerfile

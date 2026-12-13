@@ -12,8 +12,15 @@ back lint:
     - .lint-job
     - .merge-rules
   script:
-    - cmake --preset lint
-    - cmake --build build/lint --parallel 1
+    - cmake --preset lint -DCMAKE_CXX_CLANG_TIDY="${CI_PROJECT_DIR}/scripts/clang-tidy-capture.sh"
+    - CLANG_TIDY_LOG="${CI_PROJECT_DIR}/clang-tidy-raw.log" cmake --build build/lint --parallel 1
+    - node scripts/clang-tidy-codequality.mjs < clang-tidy-raw.log > gl-code-quality-back.json
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality-back.json
+    paths:
+      - gl-code-quality-back.json
 
 front lint:
   image: $CONTAINER_CI_IMAGE
@@ -21,4 +28,10 @@ front lint:
     - .lint-job
     - .merge-rules
   script:
-    - npx eslint "front/**/*.js"
+    - ESLINT_CODE_QUALITY_REPORT=gl-code-quality-report.json npx eslint "front/**/*.js" --format gitlab
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality-report.json
+    paths:
+      - gl-code-quality-report.json
