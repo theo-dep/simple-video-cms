@@ -20,6 +20,12 @@ This file inherits the root `AGENTS.md` rules (see Hierarchy there).
 | clang-tidy on everything (CI lint build, very slow) | `just cpplint`                         |
 | Format changed files          | `clang-format -i back/foo.cpp back/foo.h`         |
 
+- `just start-dev` / `just start-prod` export an absolute `DATA_DIR` (`<repo>/data`), so dev and prod share the
+  same database. Both go through `scripts/start-with-demo-seed.sh`: when `video.db` does not exist yet, the demo
+  dataset is seeded once through the real API (`tests/scripts/seed-demo-app.sh`, anonymous fixtures download);
+  an existing database is never re-seeded. Without `SUPER_ADMIN_PASSWORD` / `E2E_USER_PASSWORD` in `.env`, the
+  super admin falls back to `admin`/`admin` and the demo user is created without a password (first-connection flow).
+
 - Tests are built in `build/vcpkg-tests/` (`BUILD_TESTS=ON`), separate from the app build in `build/vcpkg/`.
 - Test output is noisy (server logs `MSG`/`ERR` lines are expected). Read the Catch2 summary at the end:
   `All tests passed (...)` or the failing assertions above it. Use `just test-back 2>&1 | tail -40` to keep it short.

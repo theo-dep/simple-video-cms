@@ -6,10 +6,13 @@ import { ensureUser, loadFixtures, uploadVideo } from './seed-common.mjs';
 // Demo dataset for the GitLab review app (`deploy review` in .gitlab-ci/review.yml, seeded through
 // tests/scripts/seed-demo-app.sh): uploads every video of the demo-1.0.0 fixtures package through
 // the real API, so a review environment shows a populated database instead of a fresh install.
-// Idempotent: videos matched by title are reused, the demo user's password is reset on each run.
+// Idempotent: videos matched by title are reused; the demo user's password is set from
+// E2E_USER_PASSWORD when present, otherwise the user is created without a password
+// (first-connection flow) — same for the super admin, which falls back to "admin" when
+// SUPER_ADMIN_PASSWORD is absent (local demo seed only).
 // Visibility: every role is public except `restricted`, visible only to the demo user.
-// Credentials: same variables as the e2e suite — SUPER_ADMIN_USERNAME/SUPER_ADMIN_PASSWORD (super
-// admin) and E2E_USER_USERNAME/E2E_USER_PASSWORD (demo user), never hardcoded.
+// Credentials: SUPER_ADMIN_USERNAME/SUPER_ADMIN_PASSWORD (super admin) and
+// E2E_USER_USERNAME/E2E_USER_PASSWORD (demo user) from the environment or the root .env.
 export const DEMO_SEED = {
   userUsername: envValue('E2E_USER_USERNAME') || 'e2e-user',
   restrictedRole: 'restricted',

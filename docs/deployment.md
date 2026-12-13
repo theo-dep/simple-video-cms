@@ -11,7 +11,10 @@ A release is a single directory, `dist/`, run as-is:
   linked** `back` binary (`add_link_options(-static)` in `CMakeLists.txt`) into `dist/`.
 - `npx rollup -c front/rollup.config.js` writes the front bundle (hashed files, `index.html`, `sw.js`, `manifest.json`, icons)
   into the same `dist/`.
-- `just start-prod` builds the first two points, then runs `./dist/back`.
+- `just start-prod` builds the first two points, then runs `./dist/back` through
+  `scripts/start-with-demo-seed.sh` (same for `just start-dev`): both recipes export an absolute
+  `DATA_DIR` (`<repo>/data`), so dev and prod share the same database, and a fresh database is
+  seeded once with the demo dataset (see `tests/scripts/seed-demo-app.sh`).
 
 In Release the server serves the front from its **current directory** (`bundle_dir = current_path()` in `back/server.cpp`), and
 `main.cpp` sets the current directory to the binary's directory. So the binary and the bundle must sit side by side. In Debug it
@@ -19,7 +22,9 @@ serves `front/` sources, `build/` and `node_modules/` from the repository instea
 
 ## Data
 
-Everything persistent lives in `data/` next to the binary (`common/filesystem.cpp`, `back/database.cpp`):
+Everything persistent lives in `data/` (`common/filesystem.cpp`, `back/database.cpp`). Via `just start-dev` /
+`just start-prod` that is `<repo>/data` (absolute `DATA_DIR` exported by the Justfile, shared by both); a manually
+launched binary defaults to `data/` next to the binary:
 
 ```
 data/

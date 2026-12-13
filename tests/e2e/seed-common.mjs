@@ -28,10 +28,12 @@ export async function ensureNamed(cookie, listPath, addPath, name, base) {
   return addRes.json.id;
 }
 
-// Plain test user with the known E2E_USER_PASSWORD: created if missing, else its password is
-// reset so the known password always works. Idempotent.
+// Plain test user: created if missing, else its password is reset so the known E2E_USER_PASSWORD
+// always works. Idempotent. When E2E_USER_PASSWORD is absent (local demo seed), the user is created
+// WITHOUT a password (first-connection flow: login answers HTTP 204, then /api/add-password sets it)
+// and an existing user's password is left untouched.
 export async function ensureUser(cookie, username, base) {
-  const password = e2eUserPassword();
+  const password = envValue('E2E_USER_PASSWORD') || null;
   const userListRes = await api('/api/admin/user-list', { cookie, base });
   if (userListRes.status !== 200) throw new Error(`GET /api/admin/user-list failed: HTTP ${userListRes.status} ${userListRes.text}`);
   let user = (userListRes.json ?? []).find((u) => u.name === username);
@@ -39,16 +41,18 @@ export async function ensureUser(cookie, username, base) {
     const addRes = await api('/api/admin/add-user', { method: 'POST', form: { username, groupIds: '', videoIds: '' }, cookie, base });
     if (addRes.status !== 200) throw new Error(`POST /api/admin/add-user failed: HTTP ${addRes.status} ${addRes.text}`);
     user = { id: addRes.json.id, name: username };
-  } else {
+  } else if (password) {
     const resetRes = await api(`/api/admin/reset-user-password/${user.id}`, { method: 'POST', cookie, base });
     if (resetRes.status !== 200) throw new Error(`POST /api/admin/reset-user-password/${user.id} failed: HTTP ${resetRes.status} ${resetRes.text}`);
   }
-  const pwRes = await api('/api/add-password', {
-    method: 'POST',
-    form: { username, password, confirmPassword: password },
-    base,
-  });
-  if (pwRes.status !== 200) throw new Error(`add-password for "${username}" failed: HTTP ${pwRes.status} ${pwRes.text}`);
+  if (password) {
+    const pwRes = await api('/api/add-password', {
+      method: 'POST',
+      form: { username, password, confirmPassword: password },
+      base,
+    });
+    if (pwRes.status !== 200) throw new Error(`add-password for "${username}" failed: HTTP ${pwRes.status} ${pwRes.text}`);
+  }
   return user;
 }
 

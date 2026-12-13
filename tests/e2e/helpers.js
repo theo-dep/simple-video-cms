@@ -45,16 +45,16 @@ export function envValue(name) {
 }
 
 // Super admin credentials: username from SUPER_ADMIN_USERNAME (back/env.h default "admin"), password from
-// SUPER_ADMIN_PASSWORD — never hardcoded, never committed. Fails loudly when absent.
+// SUPER_ADMIN_PASSWORD. When SUPER_ADMIN_PASSWORD is absent (local demo seed), falls back to "admin"
+// with a warning — the seed must log in as super admin through the API, so a password is required there.
 export function superAdminCredentials() {
   const username = envValue('SUPER_ADMIN_USERNAME') || 'admin';
   const password = envValue('SUPER_ADMIN_PASSWORD');
   if (!password) {
-    throw new Error(
-      'SUPER_ADMIN_PASSWORD is not set. Export it (export SUPER_ADMIN_PASSWORD=...) or put it in the root .env (see tests/.env.example) — ' +
-        'never hardcode a real password in the repo. On a fresh database the first login (HTTP 204) sets it ' +
-        'through /api/add-password, so any value works there.'
+    console.warn(
+      '[seed] SUPER_ADMIN_PASSWORD is not set — falling back to the demo password "admin" (set SUPER_ADMIN_PASSWORD in the root .env, see tests/.env.example, for anything else)'
     );
+    return { username, password: 'admin' };
   }
   return { username, password };
 }
