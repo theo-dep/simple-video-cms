@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Convert clang-tidy text output into a GitLab Code Quality JSON report.
-// Usage: clang-tidy-22 -p build/lint <files> 2>&1 | node scripts/clang-tidy-codequality.mjs > gl-code-quality-back.json
+// Usage: clang-tidy-22 -p build/lint <files> 2>&1 | node .gitlab-ci/scripts/clang-tidy-codequality.mjs > gl-code-quality-back.json
 // Input lines look like:
 //   back/server.cpp:42:5: warning: unused variable 'x' [clang-analyzer-deadcode.DeadStores]
 

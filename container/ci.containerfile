@@ -66,7 +66,7 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 # "Tracker \"idealTree\" already exists" bug (npm/cli#7596).
 WORKDIR /opt/playwright-browsers
 COPY package.json package-lock.json ./
-COPY tests/scripts/install-playwright-browsers.sh /usr/local/bin/
+COPY .gitlab-ci/scripts/install-playwright-browsers.sh /usr/local/bin/
 # One install per browser, each with retries (see the script): `--with-deps` runs
 # apt-get update internally, which fails on a mid-sync Ubuntu mirror.
 RUN npm ci --ignore-scripts && \

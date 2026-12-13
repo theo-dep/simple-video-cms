@@ -64,7 +64,7 @@ Stages: `.pre` → `build` → `test` → `lint` → `review` → `deploy`.
 
 - Every C++ job uses the CI image `$CONTAINER_CI_IMAGE` (`ci:clang-22`), rebuilt in `.pre`.
 - vcpkg binaries are cached in the GitLab NuGet registry, downloaded sources in the generic package registry
-  (`.gitlab-ci/vcpkg-asset-provider.sh`), so a CI build does not recompile FFmpeg every time.
+  (`.gitlab-ci/scripts/vcpkg-asset-provider.sh`), so a CI build does not recompile FFmpeg every time.
 - `docker build` pushes `$CONTAINER_TEST_IMAGE` (tag = branch slug). `docker tunnelpp build` pushes `$CONTAINER_TUNNEL_IMAGE`
   (the `tunnelpp-client` image, built from the repository root, see `container/tunnel.containerfile`). Review apps run the app
   image on a dedicated docker network and, through a [tunnelpp](https://github.com/theo-dep/tunnelpp) client container on the

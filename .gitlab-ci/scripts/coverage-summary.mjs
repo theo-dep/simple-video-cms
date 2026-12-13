@@ -1,13 +1,13 @@
 // Aggregate several cobertura XML reports into one line-coverage percentage.
 // Reports are merged at the line level (max hits per file:line across reports), so lines measured
 // by several jobs (e.g. back code covered both by unit tests and e2e) are not counted twice.
-// Usage: node tests/scripts/coverage-summary.mjs <report1.xml> [report2.xml ...]
+// Usage: node .gitlab-ci/scripts/coverage-summary.mjs <report1.xml> [report2.xml ...]
 // Prints "lines: XX.XX%" in the form the GitLab `coverage:` regex expects.
 import { readFileSync } from 'node:fs';
 
 const files = process.argv.slice(2);
 if (files.length === 0) {
-  console.error('usage: node tests/scripts/coverage-summary.mjs <report.xml> [report2.xml ...]');
+  console.error('usage: node .gitlab-ci/scripts/coverage-summary.mjs <report.xml> [report2.xml ...]');
   process.exit(1);
 }
 

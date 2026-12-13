@@ -9,14 +9,15 @@ conflict, the `AGENTS.md` closest to the file wins. The rules below are inherite
 instead of repeating them (see the code style section of `common/AGENTS.md`: "Same rules as `back/AGENTS.md`").
 `docs/` pages are reference documentation (the why), not instructions.
 
-| Directory     | Content                                                                        | Instructions           |
-| ------------- | ------------------------------------------------------------------------------ | ---------------------- |
-| `back/`       | HTTP server, database, video streaming                                         | `back/AGENTS.md`       |
-| `common/`     | C++ library shared by the server                                               | `common/AGENTS.md`     |
-| `.gitlab-ci/` | GitLab CI jobs (build, test, lint, deploy)                                     | `.gitlab-ci/AGENTS.md` |
-| `front/`      | Preact + htm web application (no JSX, no TypeScript)                           | `front/AGENTS.md`      |
-| `scripts/`    | Dev helper scripts: HLS conversion, icon generation, volume backup/restore     | this file              |
-| `tests/`      | e2e suite (Playwright, `tests/e2e/`) + test fixture scripts (`tests/scripts/`) | this file              |
+| Directory             | Content                                                                        | Instructions           |
+| --------------------- | ------------------------------------------------------------------------------ | ---------------------- |
+| `back/`               | HTTP server, database, video streaming                                         | `back/AGENTS.md`       |
+| `.gitlab-ci/scripts/` | CI helper scripts                                                              | `.gitlab-ci/AGENTS.md` |
+| `common/`             | C++ library shared by the server                                               | `common/AGENTS.md`     |
+| `.gitlab-ci/`         | GitLab CI jobs (build, test, lint, deploy)                                     | `.gitlab-ci/AGENTS.md` |
+| `front/`              | Preact + htm web application (no JSX, no TypeScript)                           | `front/AGENTS.md`      |
+| `scripts/`            | Dev helper scripts: HLS conversion, icon generation, volume backup/restore     | this file              |
+| `tests/`              | e2e suite (Playwright, `tests/e2e/`) + test fixture scripts (`tests/scripts/`) | this file              |
 
 ## Commands
 

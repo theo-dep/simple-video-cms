@@ -12,9 +12,9 @@ back lint:
     - .lint-job
     - .merge-rules
   script:
-    - cmake --preset lint -DCMAKE_CXX_CLANG_TIDY="${CI_PROJECT_DIR}/scripts/clang-tidy-capture.sh"
+    - cmake --preset lint -DCMAKE_CXX_CLANG_TIDY="${CI_PROJECT_DIR}/.gitlab-ci/scripts/clang-tidy-capture.sh"
     - CLANG_TIDY_LOG="${CI_PROJECT_DIR}/clang-tidy-raw.log" cmake --build build/lint --parallel 1
-    - node scripts/clang-tidy-codequality.mjs < clang-tidy-raw.log > gl-code-quality-back.json
+    - node .gitlab-ci/scripts/clang-tidy-codequality.mjs < clang-tidy-raw.log > gl-code-quality-back.json
   artifacts:
     when: always
     reports:

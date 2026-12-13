@@ -1,5 +1,5 @@
 // Merge several lcov files into one (hits per DA line are summed, like `lcov -a`).
-// Usage: node tests/scripts/merge-lcov.mjs <out.lcov> <in1.lcov> [in2.lcov ...]
+// Usage: node .gitlab-ci/scripts/merge-lcov.mjs <out.lcov> <in1.lcov> [in2.lcov ...]
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const [out, ...inputs] = process.argv.slice(2);
@@ -7,7 +7,7 @@ const [out, ...inputs] = process.argv.slice(2);
 // no V8 coverage and the e2e coverage report would silently cover the back only
 if (!out || inputs.length === 0 || inputs.some((f) => !existsSync(f))) {
   console.error(
-    `usage: node tests/scripts/merge-lcov.mjs <out.lcov> <in1.lcov> [in2.lcov ...] — missing: ${inputs.filter((f) => !existsSync(f)).join(', ') || 'none'}`
+    `usage: node .gitlab-ci/scripts/merge-lcov.mjs <out.lcov> <in1.lcov> [in2.lcov ...] — missing: ${inputs.filter((f) => !existsSync(f)).join(', ') || 'none'}`
   );
   process.exit(1);
 }

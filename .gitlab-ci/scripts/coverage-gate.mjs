@@ -1,5 +1,5 @@
 // MR coverage gate: fail if aggregate line coverage is below COVERAGE_GATE_MIN (default 80%).
-// Usage: node tests/scripts/coverage-gate.mjs <coverage-summary.txt>
+// Usage: node .gitlab-ci/scripts/coverage-gate.mjs <coverage-summary.txt>
 import { readFileSync } from 'node:fs';
 
 const current = Number(/([\d.]+)\s*%/.exec(readFileSync(process.argv[2], 'utf8'))?.[1]);
