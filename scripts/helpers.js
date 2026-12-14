@@ -3,21 +3,19 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-
-// Same target as playwright.config.js (E2E_BASE_URL overrides it in CI).
-export const baseURL = process.env.E2E_BASE_URL || 'https://video.tunnel.ouyoka.dev';
+export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // Where the seed (multipart uploads included) talks to the app. Since tunnelpp 0.1.0-alpha.12 multipart
-// and compressed responses both work through the tunnel (tunnelpp issues #36 and #40), so global-setup
-// points this at the tunnel baseURL. The local default remains for `node tests/e2e/seed.mjs` against a
-// manually started back.
+// and compressed responses both work through the tunnel (tunnelpp issues #36 and #40), the Playwright
+// global setup points this at the tunnel URL. The local default remains for standalone seed runs
+// against a manually started back.
 export function seedBaseURL() {
-  return envValue('E2E_SEED_BASE_URL') || 'http://127.0.0.1:8080';
+  return envValue('SEED_BASE_URL') || 'http://127.0.0.1:8080';
 }
 
-// State file shared between globalSetup and globalTeardown (they may run in different processes).
-export const stateFile = path.join(tmpdir(), `simple-video-cms-e2e-${process.uid}.json`);
+// State file shared between the Playwright global setup, the test workers and the global teardown
+// (they run in separate processes).
+export const stateFile = path.join(tmpdir(), `simple-video-cms-run-${process.uid}.json`);
 
 // Tiny hand-rolled .env parser (no dotenv dependency): KEY=value lines, optional quotes, # comments.
 export function loadDotEnv(file = path.join(repoRoot, '.env')) {
@@ -52,7 +50,7 @@ export function superAdminCredentials() {
   const password = envValue('SUPER_ADMIN_PASSWORD');
   if (!password) {
     console.warn(
-      '[seed] SUPER_ADMIN_PASSWORD is not set — falling back to the demo password "admin" (set SUPER_ADMIN_PASSWORD in the root .env, see tests/.env.example, for anything else)'
+      '[seed] SUPER_ADMIN_PASSWORD is not set — falling back to the demo password "admin" (set SUPER_ADMIN_PASSWORD in the root .env, see .env.example, for anything else)'
     );
     return { username, password: 'admin' };
   }
@@ -60,7 +58,7 @@ export function superAdminCredentials() {
 }
 
 // Thin wrapper over fetch against the tunnel. `form` sends application/x-www-form-urlencoded like the front.
-export async function api(pathname, { method = 'GET', form, cookie, referer, headers = {}, base = baseURL } = {}) {
+export async function api(pathname, { method = 'GET', form, cookie, referer, headers = {}, base = seedBaseURL() } = {}) {
   const h = { ...headers };
   if (cookie) h.cookie = cookie;
   if (referer) h.referer = referer;
@@ -88,7 +86,7 @@ function cookieFrom(res) {
 
 // Login through the real API. Handles the first-connection flow (HTTP 204 -> /api/add-password -> login).
 // Returns the session cookie ("id=<session id>" in debug builds).
-export async function login(username, password, base = baseURL) {
+export async function login(username, password, base = seedBaseURL()) {
   let res = await api('/api/login', { method: 'POST', form: { username, password }, base });
   if (res.status === 204) {
     res = await api('/api/add-password', { method: 'POST', form: { username, password, confirmPassword: password }, base });
@@ -101,7 +99,7 @@ export async function login(username, password, base = baseURL) {
   return cookie;
 }
 
-export async function refresh(cookie, base = baseURL) {
+export async function refresh(cookie, base = seedBaseURL()) {
   const res = await api('/api/refresh', cookie ? { cookie, base } : { base });
   if (res.status !== 200) throw new Error(`/api/refresh failed: HTTP ${res.status} ${res.text}`);
   return res.json;

@@ -27,7 +27,7 @@ registry_coordinates() {
     load_env_file .env
     local token="${GITLAB_TOKEN:-}"
     if [ -z "$token" ] && [ "${1:-}" = "require_token" ]; then
-      echo "error: GITLAB_TOKEN is not set — put your GitLab PAT (write_package_registry) in the root .env (see tests/.env.example), never commit it" >&2
+      echo "error: GITLAB_TOKEN is not set — put your GitLab PAT (write_package_registry) in the root .env (see .env.example), never commit it. Uploads only: downloads are anonymous, tests do not need it" >&2
       exit 1
     fi
     local remote host path

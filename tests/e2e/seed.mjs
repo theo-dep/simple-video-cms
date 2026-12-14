@@ -1,13 +1,15 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { api, envValue, login, refresh, seedBaseURL, superAdminCredentials } from './helpers.js';
-import { e2eUserPassword, ensureNamed, ensureUser, loadFixtures, uploadVideo } from './seed-common.mjs';
+import { api, login, refresh, seedBaseURL } from '../../scripts/helpers.js';
+import { ensureNamed, ensureUser, loadFixtures, uploadVideo } from '../../scripts/seed-common.mjs';
+import { generateRunPasswords, superAdminCredentials } from './run-passwords.mjs';
 
 // The deterministic e2e dataset. Specs rely only on these entries (see tests/e2e/README.md).
-// Credentials come from the environment, never hardcoded: SUPER_ADMIN_USERNAME/SUPER_ADMIN_PASSWORD
-// (super admin) and E2E_USER_USERNAME/E2E_USER_PASSWORD (plain test user).
+// Credentials are never hardcoded and never read from the environment: both accounts get random
+// per-run passwords from generateRunPasswords(), shared with the test workers through the state file
+// (each e2e run uses a fresh DATA_DIR, so no fixed password is needed).
 export const SEED = {
-  userUsername: envValue('E2E_USER_USERNAME') || 'e2e-user',
+  userUsername: 'E2E User',
   tagName: 'E2E Tag',
   locationName: 'E2E Location',
   authorName: 'E2E Author',
@@ -15,8 +17,8 @@ export const SEED = {
   restrictedVideoTitle: 'E2E restricted video',
 };
 
-// re-exported: the specs import it from here
-export { e2eUserPassword } from './seed-common.mjs';
+// re-exported: the specs import them from here
+export { e2eUserPassword, superAdminCredentials } from './run-passwords.mjs';
 
 // Seed the deterministic dataset through the real API, idempotently (re-runnable, works on a clean
 // database): super admin login (first-connection flow included), test user with a known password,
@@ -26,6 +28,9 @@ export async function seedDataset() {
   // responses work through the tunnelpp proxy since 0.1.0-alpha.12), the local back standalone.
   // The e2e run always uses a fresh DATA_DIR, never the dev database.
   const base = seedBaseURL();
+  // Generate (unless set via env) and share the per-run passwords before anything logs in, so the
+  // specs in the worker processes read the same values (superAdminCredentials / e2eUserPassword).
+  const passwords = generateRunPasswords();
   const admin = superAdminCredentials();
   const cookie = await login(admin.username, admin.password, base);
 
@@ -33,7 +38,7 @@ export async function seedDataset() {
   const locationId = await ensureNamed(cookie, '/api/admin/location-list', '/api/admin/add-location', SEED.locationName, base);
   const authorId = await ensureNamed(cookie, '/api/admin/author-list', '/api/admin/add-author', SEED.authorName, base);
 
-  const user = await ensureUser(cookie, SEED.userUsername, base);
+  const user = await ensureUser(cookie, SEED.userUsername, base, { password: passwords.user });
 
   // videos: skip upload when the title already exists (admin video list)
   const videoListRes = await api('/api/admin/video-list', { cookie, base });
@@ -62,14 +67,15 @@ export async function seedDataset() {
     ),
   };
 
-  // sanity: the seeded visibility rules hold through /api/refresh on the public tunnel
-  const anon = await refresh();
+  // sanity: the seeded visibility rules hold through /api/refresh on the same base (the public
+  // tunnel during a Playwright run)
+  const anon = await refresh(null, base);
   if (!anon.videos.some((v) => v.id === publicVideo.id)) throw new Error(`seeded public video ${publicVideo.id} not visible anonymously`);
   if (anon.videos.some((v) => v.id === restrictedVideo.id)) throw new Error(`seeded restricted video ${restrictedVideo.id} visible anonymously`);
 
   return {
     admin,
-    user: { id: user.id, username: SEED.userUsername, password: e2eUserPassword() },
+    user: { id: user.id, username: SEED.userUsername, password: passwords.user },
     tagId,
     locationId,
     authorId,

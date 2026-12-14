@@ -1,11 +1,12 @@
 import { expect, test } from './test.js';
-import { baseURL, login, refresh, uiLogin } from './helpers.js';
+import { login, refresh, uiLogin } from '../../scripts/helpers.js';
+import { baseURL } from './base-url.mjs';
 import { SEED, e2eUserPassword } from './seed.mjs';
 
 // Seeded dataset (globalSetup): SEED.publicVideoTitle is public, SEED.restrictedVideoTitle is
 // restricted to the seeded test user.
 async function seededVideos() {
-  const anon = await refresh();
+  const anon = await refresh(null, baseURL);
   const publicVideo = anon.videos.find((v) => v.title === SEED.publicVideoTitle);
   if (!publicVideo) throw new Error(`seeded public video "${SEED.publicVideoTitle}" not found in anonymous /api/refresh`);
   return { publicVideo };
@@ -40,7 +41,7 @@ test.describe('videos', () => {
   test('the restricted seeded video is hidden from anonymous visitors and playable by the test user', async ({ page }) => {
     test.slow(); // the lazy video.js chunk can take a while through the tunnel
     // find the restricted video id as the seeded user
-    const user = await refresh(await login(SEED.userUsername, e2eUserPassword()));
+    const user = await refresh(await login(SEED.userUsername, e2eUserPassword(), baseURL), baseURL);
     const restrictedVideo = user.videos.find((v) => v.title === SEED.restrictedVideoTitle);
     if (!restrictedVideo) throw new Error(`seeded restricted video "${SEED.restrictedVideoTitle}" not found for the test user`);
 

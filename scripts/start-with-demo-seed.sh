@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Start a back binary (dev or prod) and, when the database did not exist before this launch,
-# seed it with the demo dataset through the real API (tests/scripts/seed-demo-app.sh).
+# seed it with the demo dataset through the real API (scripts/seed-demo-app.sh).
 #
 # usage: scripts/start-with-demo-seed.sh <path-to-back-binary> [args...]
 #
@@ -32,7 +32,7 @@ if [ -f "$db_file" ]; then
   exec "$binary" "$@"
 fi
 
-export E2E_SEED_BASE_URL="${E2E_SEED_BASE_URL:-http://127.0.0.1:${BACK_PORT:-8080}}"
+export SEED_BASE_URL="${SEED_BASE_URL:-http://127.0.0.1:${BACK_PORT:-8080}}"
 
 echo "[demo-seed] fresh database ($db_file absent) — starting the back in the background to seed the demo dataset"
 "$binary" "$@" &
@@ -47,7 +47,7 @@ cleanup() {
 # Only trap signals — on normal exit the back has already terminated (wait returned), no cleanup needed.
 trap cleanup INT TERM
 
-if tests/scripts/seed-demo-app.sh; then
+if scripts/seed-demo-app.sh; then
   echo "[demo-seed] demo dataset seeded"
 else
   echo "[demo-seed] warning: demo seed failed — continuing with an empty database" >&2

@@ -434,15 +434,15 @@ This project's CI lives in `.gitlab-ci.yml` (entry point) + `.gitlab-ci/*.yml` (
 
 ## Local equivalents
 
-| CI job                      | Local command                                                            |
-| --------------------------- | ------------------------------------------------------------------------ |
-| `debug build` + `back test` | `just check-back`                                                        |
-| `front test`                | `just test-front-coverage`                                               |
-| `front lint`                | `just eslint`                                                            |
-| `e2e test`                  | `just e2e`                                                               |
-| `deploy review` seed        | `E2E_SEED_BASE_URL=http://127.0.0.1:8080 tests/scripts/seed-demo-app.sh` |
-| `back lint`                 | `just cpplint` (slow)                                                    |
-| `release build`             | `just build-back && just build-front`                                    |
+| CI job                      | Local command                                                  |
+| --------------------------- | -------------------------------------------------------------- |
+| `debug build` + `back test` | `just check-back`                                              |
+| `front test`                | `just test-front-coverage`                                     |
+| `front lint`                | `just eslint`                                                  |
+| `e2e test`                  | `just e2e`                                                     |
+| `deploy review` seed        | `SEED_BASE_URL=http://127.0.0.1:8080 scripts/seed-demo-app.sh` |
+| `back lint`                 | `just cpplint` (slow)                                          |
+| `release build`             | `just build-back && just build-front`                          |
 
 ## Do not (without asking)
 

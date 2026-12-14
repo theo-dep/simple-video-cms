@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build a deterministic test-video-fixtures archive from tests/scripts/test-fixtures-src/ and upload it
-# to the GitLab generic package registry. Local only: needs GITLAB_TOKEN (write_package_registry) in the root .env (see tests/.env.example).
+# to the GitLab generic package registry. Local only: needs GITLAB_TOKEN (write_package_registry) in the root .env (see .env.example). Uploads only — downloads are anonymous, the tests do not need it.
 #
 # usage: tests/scripts/make-test-fixtures.sh <version>     e.g. 1.0.0 (CI tier) or demo-1.0.0 (demo tier)
 # env:   TEST_FIXTURES_SKIP_UPLOAD=1  build + update the env file but do not upload (pre-upload testing);
@@ -10,7 +10,7 @@
 # Tier demo (demo- prefix): every *.mp4 of tests/scripts/test-fixtures-src/, re-encoded max 480p, full length.
 # The generated manifest.json (ffprobe + provenance, role = file name without extension) is embedded
 # at the root of the tar.gz; the tar sha256 is written into the matching env file
-# (tests/scripts/test-fixtures.env / tests/scripts/test-fixtures-demo.env).
+# (tests/scripts/test-fixtures.env / scripts/test-fixtures-demo.env).
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -21,7 +21,7 @@ source tests/scripts/test-fixtures-common.sh
 version="${1:?usage: make-test-fixtures.sh <version>  (e.g. 1.0.0 or demo-1.0.0)}"
 src_dir="tests/scripts/test-fixtures-src"
 case "$version" in
-  demo-*) tier="demo"; env_file="tests/scripts/test-fixtures-demo.env" ;;
+  demo-*) tier="demo"; env_file="scripts/test-fixtures-demo.env" ;;
   *) tier="ci"; env_file="tests/scripts/test-fixtures.env" ;;
 esac
 archive_name="test-video-fixtures-${version}.tar.gz"

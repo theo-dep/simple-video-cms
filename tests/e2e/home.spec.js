@@ -1,5 +1,6 @@
 import { expect, test } from './test.js';
-import { refresh } from './helpers.js';
+import { refresh } from '../../scripts/helpers.js';
+import { baseURL } from './base-url.mjs';
 import { SEED } from './seed.mjs';
 
 test.describe('home page', () => {
@@ -32,7 +33,7 @@ test.describe('home page', () => {
     expect(titles).not.toContain(SEED.restrictedVideoTitle);
 
     // same through the helper (plain fetch against the tunnel)
-    const anon = await refresh();
+    const anon = await refresh(null, baseURL);
     expect(anon.videos.some((v) => v.title === SEED.publicVideoTitle)).toBe(true);
   });
 });
