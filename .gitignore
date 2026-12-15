@@ -12,3 +12,5 @@ test-fixtures/
 test-fixtures-demo/
 .test-video-fixtures-*.tar.gz
 tests/scripts/test-fixtures-src/
+gl-code-quality-report.json
+gl-code-quality-back.json

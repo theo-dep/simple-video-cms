@@ -147,7 +147,7 @@ e2e test:
     - llvm-cov-22 export --format=lcov ./build/vcpkg/Debug/back --instr-profile=build/vcpkg/e2e-coverage.profdata --ignore-filename-regex='vcpkg_installed|/usr/|build/|/tests/' > e2e-back.lcov
     # the front V8 coverage (chromium project, collected by tests/e2e/test.js) lands in coverage/front-e2e/lcov.info
     # via globalTeardown; merge it with the back lcov into a single cobertura report (one coverage_report per job)
-    - node tests/scripts/merge-lcov.mjs e2e-coverage.lcov e2e-back.lcov coverage/front-e2e/lcov.info
+    - node .gitlab-ci/scripts/merge-lcov.mjs e2e-coverage.lcov e2e-back.lcov coverage/front-e2e/lcov.info
     - lcov_cobertura e2e-coverage.lcov -b "$CI_PROJECT_DIR" -o e2e-coverage.xml
     # print the TOTAL lines% for the job log; the pipeline badge comes from `coverage summary`
     - llvm-cov-22 report ./build/vcpkg/Debug/back --instr-profile=build/vcpkg/e2e-coverage.profdata --ignore-filename-regex='vcpkg_installed|/usr/|build/|/tests/' | awk '/^TOTAL/ {printf "lines:%s\n", $10}'
@@ -185,7 +185,7 @@ coverage summary:
     - job: e2e test
       artifacts: true
   script:
-    - node tests/scripts/coverage-summary.mjs back-coverage.xml coverage/front/cobertura-coverage.xml e2e-coverage.xml | tee coverage-summary.txt
+    - node .gitlab-ci/scripts/coverage-summary.mjs back-coverage.xml coverage/front/cobertura-coverage.xml e2e-coverage.xml | tee coverage-summary.txt
   coverage: /^lines\s*:\s*([^%]+)/
   artifacts:
     paths:
@@ -202,4 +202,4 @@ coverage gate:
     - job: coverage summary
       artifacts: true
   script:
-    - node tests/scripts/coverage-gate.mjs coverage-summary.txt
+    - node .gitlab-ci/scripts/coverage-gate.mjs coverage-summary.txt

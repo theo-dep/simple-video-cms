@@ -43,11 +43,11 @@ deploy review:
     - docker volume create "$DATA_VOLUME"
     - docker run -d --init --name "$CONTAINER_NAME" --network "$NETWORK_NAME" --volume "$DATA_VOLUME":/server/data $CONTAINER_TEST_IMAGE
     # Seed the review database with the demo-1.0.0 fixtures through the real API
-    # (tests/scripts/seed-review-app.sh -> seed-demo-app.sh): the job image has no node and bind
+    # (.gitlab-ci/scripts/seed-review-app.sh -> seed-demo-app.sh): the job image has no node and bind
     # mounts don't cross the dind boundary, so tests/ is streamed into a one-off CI image
     # container on the review network.
     - docker pull $CONTAINER_CI_IMAGE
-    - tests/scripts/seed-review-app.sh
+    - .gitlab-ci/scripts/seed-review-app.sh
     - |
       docker pull $CONTAINER_TUNNEL_IMAGE
       docker run -d --init --name "$TUNNEL_NAME" --network "$NETWORK_NAME" $CONTAINER_TUNNEL_IMAGE --server wss://tunnel.ouyoka.dev --token "$TUNNELPP_TOKEN" --local "http://$CONTAINER_NAME:8080"
