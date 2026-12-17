@@ -43,16 +43,23 @@ export function envValue(name) {
 }
 
 // Super admin credentials: username from SUPER_ADMIN_USERNAME (back/env.h default "admin"), password from
-// SUPER_ADMIN_PASSWORD. When SUPER_ADMIN_PASSWORD is absent (local demo seed), falls back to "admin"
-// with a warning — the seed must log in as super admin through the API, so a password is required there.
+// SUPER_ADMIN_PASSWORD. When SUPER_ADMIN_PASSWORD is absent AND DEMO_MODE=1 (local demo seed via
+// just start-dev/start-prod), falls back to "admin" with a warning. Otherwise throws — a password is
+// always required outside the explicit demo mode.
 export function superAdminCredentials() {
   const username = envValue('SUPER_ADMIN_USERNAME') || 'admin';
   const password = envValue('SUPER_ADMIN_PASSWORD');
   if (!password) {
-    console.warn(
-      '[seed] SUPER_ADMIN_PASSWORD is not set — falling back to the demo password "admin" (set SUPER_ADMIN_PASSWORD in the root .env, see .env.example, for anything else)'
+    if (envValue('DEMO_MODE') === '1') {
+      console.warn(
+        '[seed] SUPER_ADMIN_PASSWORD is not set — DEMO_MODE=1, falling back to the demo password "admin" (set SUPER_ADMIN_PASSWORD in the root .env, see .env.example, for anything else)'
+      );
+      return { username, password: 'admin' };
+    }
+    throw new Error(
+      'SUPER_ADMIN_PASSWORD is not set. Export it or put it in the root .env (see .env.example) — ' +
+        'or set DEMO_MODE=1 for the local demo seed (password "admin"). Never hardcode a real password in the repo.'
     );
-    return { username, password: 'admin' };
   }
   return { username, password };
 }

@@ -24,7 +24,7 @@ This file inherits the root `AGENTS.md` rules (see Hierarchy there).
   same database. Both go through `scripts/start-with-demo-seed.sh`: when `video.db` does not exist yet, the demo
   dataset is seeded once through the real API (`scripts/seed-demo-app.sh`, anonymous fixtures download);
   an existing database is never re-seeded. Without `SUPER_ADMIN_PASSWORD` in `.env`, the
-  super admin falls back to `admin`/`admin`; the demo users and demo admin are always created without a password
+  super admin falls back to `admin`/`admin` (DEMO_MODE=1, set by the wrapper); the demo users and demo admin are always created without a password
   (first-connection flow).
 
 - Tests are built in `build/vcpkg-tests/` (`BUILD_TESTS=ON`), separate from the app build in `build/vcpkg/`.

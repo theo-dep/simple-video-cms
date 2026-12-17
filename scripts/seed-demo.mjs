@@ -9,7 +9,8 @@ import { ensureAdmin, ensureGroup, ensureNamed, ensureUser, loadFixtures, upload
 // Idempotent: named entries (tags, locations, author, group, admin, users) and videos (matched by
 // title) are reused when they already exist. The users are created WITHOUT a password
 // (first-connection flow: login answers HTTP 204, then /api/add-password sets it) — same for the
-// super admin, which falls back to "admin" when SUPER_ADMIN_PASSWORD is absent (local demo seed only).
+// super admin, which falls back to "admin" when SUPER_ADMIN_PASSWORD is absent and DEMO_MODE=1
+// (local demo seed only — set by scripts/start-with-demo-seed.sh).
 // Visibility: every role is public except `restricted`, visible only to the `user` user.
 // Credentials: SUPER_ADMIN_USERNAME/SUPER_ADMIN_PASSWORD (super admin) from the environment or
 // the root .env.

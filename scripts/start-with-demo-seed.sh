@@ -33,6 +33,7 @@ if [ -f "$db_file" ]; then
 fi
 
 export SEED_BASE_URL="${SEED_BASE_URL:-http://127.0.0.1:${BACK_PORT:-8080}}"
+export DEMO_MODE=1
 
 echo "[demo-seed] fresh database ($db_file absent) — starting the back in the background to seed the demo dataset"
 "$binary" "$@" &
