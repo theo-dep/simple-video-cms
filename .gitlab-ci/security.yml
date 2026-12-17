@@ -3,6 +3,7 @@
 # AST_ENABLE_MR_PIPELINES makes them run on merge request pipelines too.
 
 include:
+  - local: /.gitlab-ci/common.yml
   - template: Jobs/SAST.gitlab-ci.yml
   - template: Jobs/SAST-IaC.gitlab-ci.yml
   - template: Jobs/Secret-Detection.gitlab-ci.yml
@@ -17,6 +18,12 @@ variables:
 # to Dockerfile lines), so it must point at the app Containerfile, not the CI
 # toolchain image.
 container_scanning:
+  # Same rules as `docker build` (docker.yml): the template's default rules also match
+  # branch-push pipelines, where `docker build` does not exist — a `needs` on a missing
+  # job makes GitLab refuse to create the pipeline at all.
+  rules:
+    - !reference [.merge-rules, rules]
+    - !reference [.deploy-rules, rules]
   needs:
     - job: docker build
   variables:
