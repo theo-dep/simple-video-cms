@@ -63,6 +63,9 @@ instead of repeating them (see the code style section of `common/AGENTS.md`: "Sa
   without `-p`, and do not run `just cpplint` (that is the full CI lint build, very slow). If
   `build/lint/compile_commands.json` is missing or stale, regenerate it with `cmake --preset lint` before linting.
 - CI (`.gitlab-ci/`) runs the same tests and lints: keep it green.
+- `scripts/` is shared dev/deployment tooling (demo seed, CI helper scripts): it must never mention or
+  depend on the e2e suite — `grep -ri e2e scripts/` must stay empty. e2e-only code (per-run random
+  credentials, Playwright state sharing, the tunnel `baseURL`) lives in `tests/e2e/`.
 - Some `docs/` pages end with "Known issues and decisions". Never report an item again as a new finding.
   - **Accepted**: do not change it unless the task explicitly asks for it.
   - **Later** or **Planned**: if your task already modifies the code concerned by an item, you may fix it in the same

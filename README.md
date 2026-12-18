@@ -75,7 +75,33 @@ To personalize front and backend, there is few environment variables to know:
 
 ## Screenshots
 
-TODO
+### Home
+
+![Home](screenshots/home.png)
+
+### Video player
+
+![Video player](screenshots/video.png)
+
+### Video list
+
+![Video list](screenshots/video-list.png)
+
+### Login
+
+![Login](screenshots/login.png)
+
+### User account
+
+![User account](screenshots/user-account.png)
+
+### Administration
+
+![Admin video list](screenshots/admin-list.png)
+
+![User list](screenshots/user-list.png)
+
+![Group list](screenshots/group-list.png)
 
 ## Third Parties
 

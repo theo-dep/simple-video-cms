@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test as base } from '@playwright/test';
-import { repoRoot } from './helpers.js';
+import { repoRoot } from '../../scripts/helpers.js';
 
 // V8 JavaScript coverage collection (Chromium only — Firefox/WebKit have no page.coverage API, so only
 // the chromium project contributes). startJSCoverage runs before the test body, stopJSCoverage dumps the

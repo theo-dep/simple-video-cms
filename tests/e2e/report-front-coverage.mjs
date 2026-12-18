@@ -4,7 +4,8 @@ import libCoverage from 'istanbul-lib-coverage';
 import libReport from 'istanbul-lib-report';
 import reports from 'istanbul-reports';
 import v8toIstanbul from 'v8-to-istanbul';
-import { baseURL, repoRoot } from './helpers.js';
+import { repoRoot } from '../../scripts/helpers.js';
+import { baseURL } from './base-url.mjs';
 
 const rawDir = path.join(repoRoot, 'coverage/front-e2e/raw');
 const outDir = path.join(repoRoot, 'coverage/front-e2e');

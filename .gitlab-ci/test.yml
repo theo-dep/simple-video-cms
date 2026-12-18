@@ -72,9 +72,9 @@ front test:
       - coverage/front/cobertura-coverage.xml
 
 # Playwright e2e suite (tests/e2e/) against a tunnelpp tunnel of the debug build.
-# Needs the GitLab variables TUNNELPP_TOKEN (tunnel auth), SUPER_ADMIN_PASSWORD and E2E_USER_PASSWORD
-# (fresh data dir per job: they become the seeded accounts' passwords through the first-connection flow,
-# see tests/e2e/README.md — the globalSetup seeds the deterministic dataset through the real API).
+# Needs the GitLab variable TUNNELPP_TOKEN (tunnel auth). Each job runs on a fresh data dir, so the
+# globalSetup seeds the accounts with random per-run passwords (first-connection flow, shared with the
+# workers via the state file — see tests/e2e/README.md); SUPER_ADMIN_PASSWORD is not read by the e2e suite.
 e2e test:
   image: $CONTAINER_CI_IMAGE
   extends:
@@ -101,7 +101,7 @@ e2e test:
     E2E_SKIP_SPAWN: '1'
     # Seeding goes through the tunnel: multipart uploads and compressed responses work through the
     # tunnelpp proxy since @theo-dep/tunnelpp 0.1.0-alpha.12 (tunnelpp issues #36 and #40)
-    E2E_SEED_BASE_URL: '$E2E_BASE_URL'
+    SEED_BASE_URL: '$E2E_BASE_URL'
   script:
     # Browsers + system libs are baked into the CI image (container/ci.containerfile, PLAYWRIGHT_BROWSERS_PATH=/ms-playwright);
     # this stays as a no-op safety net for images built before that

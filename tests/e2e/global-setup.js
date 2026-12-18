@@ -3,11 +3,14 @@ import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } 
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { baseURL, loadDotEnv, repoRoot, stateFile } from './helpers.js';
+import { loadDotEnv, repoRoot, stateFile } from '../../scripts/helpers.js';
+import { baseURL } from './base-url.mjs';
 import { seedDataset } from './seed.mjs';
 
 // Seed the deterministic dataset (tests/e2e/seed.mjs) through the real API once the tunnel answers,
-// so `npx playwright test` works from a clean database. Needs SUPER_ADMIN_PASSWORD and E2E_USER_PASSWORD.
+// so `npx playwright test` works from a clean database. The seed generates random per-run passwords
+// (SUPER_ADMIN_PASSWORD is never read by the e2e suite) and shares them with the test workers through
+// the state file.
 async function seed() {
   console.log('[e2e] seeding the deterministic dataset through the API ...');
   const seeded = await seedDataset();
@@ -131,7 +134,7 @@ export default async function globalSetup() {
 
     // Seed through the tunnel itself: multipart uploads and compressed responses both work through the
     // tunnelpp proxy since 0.1.0-alpha.12 (tunnelpp issues #36 and #40).
-    process.env.E2E_SEED_BASE_URL = baseURL;
+    process.env.SEED_BASE_URL = baseURL;
     writeFileSync(stateFile, JSON.stringify({ pids: spawned.map((p) => p.pid), dataDir }));
 
     await seed();

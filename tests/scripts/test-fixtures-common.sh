@@ -13,10 +13,11 @@ load_env_file() {
   done < "$1"
 }
 
-# registry_coordinates: set api_v4, project, auth_header.
-# CI: JOB-TOKEN with the native CI variables. Local: GITLAB_TOKEN from .env (gitignored),
-# host + project path derived from the `origin` git remote, overridable via
-# TEST_FIXTURES_API_V4_URL / TEST_FIXTURES_PROJECT.
+# registry_coordinates [require_token]: set api_v4, project, auth_header.
+# CI: JOB-TOKEN with the native CI variables. Local: host + project path derived from the
+# `origin` git remote, overridable via TEST_FIXTURES_API_V4_URL / TEST_FIXTURES_PROJECT.
+# The package is public, so downloads are anonymous: GITLAB_TOKEN from .env (gitignored) is
+# only sent when present, and only REQUIRED for uploads (call with `require_token`).
 registry_coordinates() {
   if [ -n "${CI_JOB_TOKEN:-}" ]; then
     api_v4="${CI_API_V4_URL:?CI_API_V4_URL is not set}"
@@ -24,7 +25,11 @@ registry_coordinates() {
     auth_header="JOB-TOKEN: $CI_JOB_TOKEN"
   else
     load_env_file .env
-    local token="${GITLAB_TOKEN:?GITLAB_TOKEN is not set — put your GitLab PAT (read/write_package_registry) in the root .env (see tests/.env.example), never commit it}"
+    local token="${GITLAB_TOKEN:-}"
+    if [ -z "$token" ] && [ "${1:-}" = "require_token" ]; then
+      echo "error: GITLAB_TOKEN is not set — put your GitLab PAT (write_package_registry) in the root .env (see .env.example), never commit it. Uploads only: downloads are anonymous, tests do not need it" >&2
+      exit 1
+    fi
     local remote host path
     remote="$(git remote get-url origin)"
     remote="${remote%.git}" # strip a trailing .git before extracting the project path
@@ -33,6 +38,6 @@ registry_coordinates() {
     api_v4="${TEST_FIXTURES_API_V4_URL:-https://$host/api/v4}"
     project="${TEST_FIXTURES_PROJECT:-$path}"
     project="${project//\//%2F}"
-    auth_header="PRIVATE-TOKEN: $token"
+    if [ -n "$token" ]; then auth_header="PRIVATE-TOKEN: $token"; else auth_header=""; fi
   fi
 }

@@ -1,6 +1,6 @@
 import { expect, test } from './test.js';
-import { superAdminCredentials, uiLogin } from './helpers.js';
-import { SEED } from './seed.mjs';
+import { uiLogin } from '../../scripts/helpers.js';
+import { SEED, superAdminCredentials } from './seed.mjs';
 
 test.describe('admin', () => {
   test('super admin login through the UI, then CRUD on tags through the API', async ({ page }) => {

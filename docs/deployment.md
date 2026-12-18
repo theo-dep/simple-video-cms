@@ -11,7 +11,10 @@ A release is a single directory, `dist/`, run as-is:
   linked** `back` binary (`add_link_options(-static)` in `CMakeLists.txt`) into `dist/`.
 - `npx rollup -c front/rollup.config.js` writes the front bundle (hashed files, `index.html`, `sw.js`, `manifest.json`, icons)
   into the same `dist/`.
-- `just start-prod` builds the first two points, then runs `./dist/back`.
+- `just start-prod` builds the first two points, then runs `./dist/back` through
+  `scripts/start-with-demo-seed.sh` (same for `just start-dev`): both recipes export an absolute
+  `DATA_DIR` (`<repo>/data`), so dev and prod share the same database, and a fresh database is
+  seeded once with the demo dataset (see `scripts/seed-demo-app.sh`).
 
 In Release the server serves the front from its **current directory** (`bundle_dir = current_path()` in `back/server.cpp`), and
 `main.cpp` sets the current directory to the binary's directory. So the binary and the bundle must sit side by side. In Debug it
@@ -19,7 +22,9 @@ serves `front/` sources, `build/` and `node_modules/` from the repository instea
 
 ## Data
 
-Everything persistent lives in `data/` next to the binary (`common/filesystem.cpp`, `back/database.cpp`):
+Everything persistent lives in `data/` (`common/filesystem.cpp`, `back/database.cpp`). Via `just start-dev` /
+`just start-prod` that is `<repo>/data` (absolute `DATA_DIR` exported by the Justfile, shared by both); a manually
+launched binary defaults to `data/` next to the binary:
 
 ```
 data/
@@ -36,8 +41,8 @@ In the container this is `/server/data`, mounted as the `data` volume in `contai
 
 - Runtime: environment variables read once at startup in `back/env.h` (`WEBSITE_NAME`, `SHORT_WEBSITE_NAME`, `BACK_HOST`,
   `BACK_PORT`, `SUPER_ADMIN_USERNAME`, `DATA_DIR`: the data directory — database, videos,
-  thumbnails, logs; default `data` next to the back binary, relative paths resolve against it; the e2e suite points it
-  at a fresh temporary directory so tests never touch a dev database). The super admin is created at startup if missing.
+  thumbnails, logs; default `data` next to the back binary, relative paths resolve against it; the automated tests point it
+  at a fresh temporary directory so they never touch a dev database). The super admin is created at startup if missing.
 - Build time: in Release, cookies are `__Host-` prefixed and `Secure` (`common/cookie.cpp`), so login requires HTTPS.
   `-DNO_SECURE=ON` removes both, to test a release build over plain HTTP (e.g. from a phone on the LAN). Never ship it.
 - TLS is not handled by the server: it listens in plain HTTP; HTTPS is provided by the reverse proxy in front of it,
@@ -73,10 +78,10 @@ Stages: `.pre` → `build` → `test` → `lint` → `review` → `deploy`.
   manually or after one week; the client picks a new random subdomain on each deploy and reconnection.
 - The review app is seeded with a demo database at every deploy: its `data` lives in a named docker volume (dropped on redeploy
   and on `stop review`) and is populated from the `demo-1.0.0` video fixtures package through the real API
-  (`tests/scripts/seed-demo-app.sh` + `tests/e2e/seed-demo.mjs`, run in a one-off CI image container on the review network —
+  (`scripts/seed-demo-app.sh` + `scripts/seed-demo.mjs`, run in a one-off CI image container on the review network —
   seeding the 6 CC-BY clips takes a few seconds, no packaged database needed). Result: 6 videos (5 public, 1 restricted to the
-  demo user), super admin and demo user with the passwords of the `SUPER_ADMIN_PASSWORD` / `E2E_USER_PASSWORD` GitLab
-  variables (the same credentials as the e2e suite).
+  demo user), super admin with the password of the `SUPER_ADMIN_PASSWORD` GitLab variable; the demo users and the
+  demo admin are created without a password (first-connection flow).
 - `docker release image` retags it as the commit SHA and `latest`. Pre-production and production are deployed with
   `docker compose` from a separate configuration repository (`simple-video-cms-vietvodao-configuration`); production retags
   the SHA image with the git tag.

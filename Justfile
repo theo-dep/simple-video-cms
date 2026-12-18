@@ -1,10 +1,14 @@
 set dotenv-load
 
+# dev and prod share the same database: DATA_DIR is absolute, otherwise the back resolves it
+# relative to the binary directory (filesystem::set_current_path) and dev/prod would diverge
+export DATA_DIR := justfile_directory() / "data"
+
 start-prod: build-back build-front
-	@./dist/back
+	@scripts/start-with-demo-seed.sh ./dist/back
 
 start-dev: build-debug build-dev-sw
-	@./build/vcpkg/Debug/back
+	@scripts/start-with-demo-seed.sh ./build/vcpkg/Debug/back
 
 start-tunnel:
 	@npx tunnelpp-client --server wss://tunnel.ouyoka.dev --token "$TUNNELPP_TOKEN" --local http://127.0.0.1:8080 --subdomain video

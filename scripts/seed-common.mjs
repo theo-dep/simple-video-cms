@@ -2,20 +2,9 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { api, envValue, repoRoot } from './helpers.js';
 
-// Shared building blocks for the seed scripts: seed.mjs (deterministic e2e dataset) and
+// Shared building blocks for the seed scripts: seed.mjs (deterministic test dataset) and
 // seed-demo.mjs (demo dataset of the GitLab review app). Every call goes through the real API
 // at `base` (seedBaseURL(): the tunnel in a Playwright run, the local back standalone).
-
-export function e2eUserPassword() {
-  const password = envValue('E2E_USER_PASSWORD');
-  if (!password) {
-    throw new Error(
-      'E2E_USER_PASSWORD is not set. Export it (export E2E_USER_PASSWORD=...) or put it in the root .env (see tests/.env.example) — ' +
-        'the seed scripts log in as the seeded test user with it. Never hardcode a real password in the repo.'
-    );
-  }
-  return password;
-}
 
 // Create a named entry if missing (list + add endpoints), return its id. Idempotent.
 export async function ensureNamed(cookie, listPath, addPath, name, base) {
@@ -28,10 +17,11 @@ export async function ensureNamed(cookie, listPath, addPath, name, base) {
   return addRes.json.id;
 }
 
-// Plain test user with the known E2E_USER_PASSWORD: created if missing, else its password is
-// reset so the known password always works. Idempotent.
-export async function ensureUser(cookie, username, base) {
-  const password = e2eUserPassword();
+// Plain user: created if missing, else its password is reset to the given `password` so it always
+// works. Idempotent. Pass { password: null } to never set a password: the user is created
+// WITHOUT one (first-connection flow: login answers HTTP 204, then /api/add-password sets it) and
+// an existing user's password is left untouched — this is what the demo seed uses.
+export async function ensureUser(cookie, username, base, { password = null } = {}) {
   const userListRes = await api('/api/admin/user-list', { cookie, base });
   if (userListRes.status !== 200) throw new Error(`GET /api/admin/user-list failed: HTTP ${userListRes.status} ${userListRes.text}`);
   let user = (userListRes.json ?? []).find((u) => u.name === username);
@@ -39,17 +29,42 @@ export async function ensureUser(cookie, username, base) {
     const addRes = await api('/api/admin/add-user', { method: 'POST', form: { username, groupIds: '', videoIds: '' }, cookie, base });
     if (addRes.status !== 200) throw new Error(`POST /api/admin/add-user failed: HTTP ${addRes.status} ${addRes.text}`);
     user = { id: addRes.json.id, name: username };
-  } else {
+  } else if (password) {
     const resetRes = await api(`/api/admin/reset-user-password/${user.id}`, { method: 'POST', cookie, base });
     if (resetRes.status !== 200) throw new Error(`POST /api/admin/reset-user-password/${user.id} failed: HTTP ${resetRes.status} ${resetRes.text}`);
   }
-  const pwRes = await api('/api/add-password', {
-    method: 'POST',
-    form: { username, password, confirmPassword: password },
-    base,
-  });
-  if (pwRes.status !== 200) throw new Error(`add-password for "${username}" failed: HTTP ${pwRes.status} ${pwRes.text}`);
+  if (password) {
+    const pwRes = await api('/api/add-password', {
+      method: 'POST',
+      form: { username, password, confirmPassword: password },
+      base,
+    });
+    if (pwRes.status !== 200) throw new Error(`add-password for "${username}" failed: HTTP ${pwRes.status} ${pwRes.text}`);
+  }
   return user;
+}
+
+// Admin account (regular admin, not super admin): created if missing, without a password
+// (first-connection flow: login answers HTTP 204, then /api/add-password sets it). Idempotent.
+export async function ensureAdmin(cookie, username, base) {
+  const listRes = await api('/api/admin/admin-list', { cookie, base });
+  if (listRes.status !== 200) throw new Error(`GET /api/admin/admin-list failed: HTTP ${listRes.status} ${listRes.text}`);
+  const existing = (listRes.json ?? []).find((a) => a.name === username);
+  if (existing) return existing;
+  const addRes = await api('/api/admin/add-admin', { method: 'POST', form: { username }, cookie, base });
+  if (addRes.status !== 200) throw new Error(`POST /api/admin/add-admin failed: HTTP ${addRes.status} ${addRes.text}`);
+  return { id: addRes.json.id, name: username };
+}
+
+// Group: created if missing with the given members and video rights, else reused as-is. Idempotent.
+export async function ensureGroup(cookie, name, { userIds = '', videoIds = '' } = {}, base) {
+  const listRes = await api('/api/admin/group-list', { cookie, base });
+  if (listRes.status !== 200) throw new Error(`GET /api/admin/group-list failed: HTTP ${listRes.status} ${listRes.text}`);
+  const existing = (listRes.json ?? []).find((g) => g.name === name);
+  if (existing) return existing;
+  const addRes = await api('/api/admin/add-group', { method: 'POST', form: { name, userIds, videoIds }, cookie, base });
+  if (addRes.status !== 200) throw new Error(`POST /api/admin/add-group failed: HTTP ${addRes.status} ${addRes.text}`);
+  return { id: addRes.json.id, name };
 }
 
 // Upload one video through the real multipart endpoint. Returns the new video id.
