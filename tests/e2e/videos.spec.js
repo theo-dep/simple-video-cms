@@ -12,6 +12,11 @@ async function seededVideos() {
 }
 
 test.describe('videos', () => {
+  // The player mounts only after the lazy video.js chunk (~2.4 MB with its inline sourcemap in the
+  // dev build) is fetched through the CI tunnel; on a slow link that exceeds the default 15 s expect
+  // timeout (seen on chromium: h1/player assertions timed out while firefox/webkit passed).
+  const PLAYER_TIMEOUT = 45_000;
+
   test('the home page lists the public seeded video', async ({ page }) => {
     const { publicVideo } = await seededVideos();
     await page.goto('/');
@@ -19,17 +24,21 @@ test.describe('videos', () => {
   });
 
   test('the public video page renders the player', async ({ page }) => {
+    test.slow(); // the lazy video.js chunk can take a while through the tunnel
     const { publicVideo } = await seededVideos();
     await page.goto(`/video/${publicVideo.id}`);
+    // the h1 sits inside the Suspense boundary of the lazy Video component: it only enters the DOM
+    // once the video.js chunk has loaded and the loader is gone — wait for the player first, then
+    // the title is already there
+    // video.js moves the video-js class to its wrapper div, so the stable selector is the video element id
+    await expect(page.locator('#video-player')).toBeVisible({ timeout: PLAYER_TIMEOUT });
     await expect(page.locator('h1')).toHaveText(publicVideo.title);
-    // video.js player mounted (lazy-loaded Video component): video.js moves the video-js class to its
-    // wrapper div, so the stable selector is the video element id
-    await expect(page.locator('#video-player')).toBeVisible();
     // anonymous visitors must not get the restricted view
     await expect(page.getByText('Access Restricted')).toHaveCount(0);
   });
 
   test('the restricted seeded video is hidden from anonymous visitors and playable by the test user', async ({ page }) => {
+    test.slow(); // the lazy video.js chunk can take a while through the tunnel
     // find the restricted video id as the seeded user
     const user = await refresh(await login(SEED.userUsername, e2eUserPassword()));
     const restrictedVideo = user.videos.find((v) => v.title === SEED.restrictedVideoTitle);
@@ -39,11 +48,12 @@ test.describe('videos', () => {
     await page.goto(`/video/${restrictedVideo.id}`);
     await expect(page.getByText('Access Restricted')).toBeVisible();
 
-    // logged-in test user: the page renders
+    // logged-in test user: the page renders — wait for the player first (the h1 is inside the
+    // Suspense boundary and only appears once the video.js chunk has loaded)
     await uiLogin(page, SEED.userUsername, e2eUserPassword());
     await page.goto(`/video/${restrictedVideo.id}`);
+    await expect(page.locator('#video-player')).toBeVisible({ timeout: PLAYER_TIMEOUT });
     await expect(page.locator('h1')).toHaveText(restrictedVideo.title);
-    await expect(page.locator('#video-player')).toBeVisible();
   });
 
   test('playlist and segment requests follow the video-session protocol', async ({ page }) => {

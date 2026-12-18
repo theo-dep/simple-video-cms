@@ -72,7 +72,9 @@ instead of repeating them (see the code style section of `common/AGENTS.md`: "Sa
 
 ## Git
 
-- Base branch is `develop`. Do not commit, push or create branches unless asked.
+- Base branch is `develop`. Changes stay local and uncommitted: do not commit, push or create branches unless explicitly
+  asked. "Fix it in a branch in a worktree" only means creating the branch/worktree — leave the changes uncommitted there;
+  commit only when the user explicitly says to commit.
 - Commit messages: English, imperative mood, lowercase, no trailing period, one short line
   (`cover back server with tests`, `fix user blocked on public video`).
 - Feature branches are named after the change (`fix-...`, `update-deps`) or the issue number (`72-...`), and are merged
