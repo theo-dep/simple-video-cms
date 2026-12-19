@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from '@testing-library/preact';
+import { act, fireEvent, render, waitFor } from '@testing-library/preact';
 import { h } from 'preact';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -171,7 +171,9 @@ describe('CacheVideoButton', () => {
     cache.videos.subscribe = vi.fn(() => unsubscribeMock);
 
     const { unmount } = render(h(CacheVideoButton, { id: 1, title: 'My Video', location: 'home' }));
-    unmount();
+    act(() => {
+      unmount();
+    });
 
     expect(unsubscribeMock).toHaveBeenCalled();
   });

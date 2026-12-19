@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/preact';
+import { act, render, waitFor } from '@testing-library/preact';
 import { h } from 'preact';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -186,7 +186,9 @@ describe('Video component', () => {
     });
 
     const player = videojsState.players[0];
-    unmount();
+    act(() => {
+      unmount();
+    });
 
     expect(player.dispose).toHaveBeenCalled();
   });

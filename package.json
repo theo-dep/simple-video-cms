@@ -14,7 +14,7 @@
     "@rollup/plugin-replace": "^6.0.3",
     "@rollup/plugin-terser": "^1.0.0",
     "@testing-library/jest-dom": "^7.0.1",
-    "@testing-library/preact": "^3.2.4",
+    "@testing-library/preact": "^3.2.6",
     "@theo-dep/tunnelpp": "^0.1.0-alpha.12",
     "@vitest/coverage-v8": "^5.0.2",
     "@web/rollup-plugin-html": "^4.0.0",
@@ -35,7 +35,7 @@
     "vitest": "^5.0.4"
   },
   "dependencies": {
-    "@preact/signals": "^2.11.3",
+    "@preact/signals": "^2.12.0",
     "bootstrap-icons": "^1.13.2",
     "fuse.js": "^7.5.0",
     "htm": "^3.1.1",

@@ -1,4 +1,4 @@
-import { renderHook } from '@testing-library/preact';
+import { act, cleanup, renderHook } from '@testing-library/preact';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { useTitle } from '../hook/useTitle.js';
@@ -8,6 +8,9 @@ describe('useTitle', () => {
   const originalTitle = document.title;
 
   afterEach(() => {
+    // Preact 11 defers useEffect cleanups via requestAnimationFrame: unmount inside
+    // act() so cleanups flush synchronously instead of leaking into the next test.
+    act(() => cleanup());
     document.title = originalTitle;
     websiteName.value = 'Simple Video CMS';
   });
@@ -31,7 +34,7 @@ describe('useTitle', () => {
     document.title = 'Previous Page';
     const { unmount } = renderHook(() => useTitle('Temp'));
     expect(document.title).toBe('Temp | Simple Video CMS');
-    unmount();
+    act(() => unmount());
     expect(document.title).toBe('Previous Page');
   });
 

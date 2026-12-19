@@ -108,7 +108,9 @@ describe('OfflineWatcher', () => {
 
   it('removes event listeners on unmount', () => {
     const { unmount } = render(h(OfflineWatcher));
-    unmount();
+    act(() => {
+      unmount();
+    });
 
     act(() => {
       dispatchEvent(new CustomEvent('api-offline'));

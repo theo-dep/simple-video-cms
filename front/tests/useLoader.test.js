@@ -49,7 +49,9 @@ describe('useLoader', () => {
     const { unmount } = renderHook(() => useLoader(apiCall, false));
     expect(apiCall).toHaveBeenCalledTimes(1);
 
-    unmount();
+    act(() => {
+      unmount();
+    });
 
     act(() => {
       dispatchEvent(new Event('retry-fetches'));
