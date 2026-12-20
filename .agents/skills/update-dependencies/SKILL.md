@@ -145,6 +145,16 @@ needed, then re-run the tests (step 4). Note: `npm install` runs the project's
 `postinstall` (`npx rollup -c front/rollup-dev.config.js`) as well as the scripts
 of updated dependencies.
 
+**Install scripts (`allowScripts`)**: npm v12 blocks dependency install scripts
+unless they are allowed in the root `package.json` `allowScripts` field, which
+pins **exact versions** (e.g. `"core-js@3.52.0": true`). After bumping a
+dependency that has an `allowScripts` entry, check that the entry still matches
+the new locked version (`npm ls <dependency>`): if the version changed, update
+the pin (e.g. via `npm approve-scripts <pkg>`) and amend it into the
+cherry-picked commit — otherwise the dependency's install script is silently
+skipped and the build may break. Also watch for packages that **newly gain** an
+install script in the bump.
+
 **Lockfile**: if `npm install` modifies `package-lock.json` after the cherry-pick,
 ask the user whether to **amend it into the cherry-picked commit**
 (`git add package-lock.json && git commit --amend --no-edit`) or make a

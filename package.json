@@ -52,5 +52,10 @@
       ".": "^14.0.6",
       "minimatch": "^11.0.8"
     }
+  },
+  "allowScripts": {
+    "@theo-dep/tunnelpp@0.1.0-alpha.13": true,
+    "core-js@3.52.0": true,
+    "esbuild@0.28.2": true
   }
 }
