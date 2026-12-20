@@ -1,22 +1,20 @@
-.video-js .vjs-big-play-button:active,
-.video-js .vjs-big-play-button:focus,
-.video-js:hover .vjs-big-play-button {
-  color: var(--color-primary);
-}
-
-.video-js .vjs-progress-control .vjs-progress-holder .vjs-play-progress,
-.video-js .vjs-progress-control .vjs-progress-holder .vjs-play-progress:before {
-  background-color: var(--color-primary);
-}
-
-.video-js .vjs-loading-spinner {
-  border-color: var(--color-primary);
-}
-
-.video-js .vjs-progress-control {
-  top: -1em;
-}
-
-.video-js .vjs-play-control:focus-visible {
-  outline: none;
+/* Homogenize the Video.js 10 skin with the app design tokens (_variables.css).
+   These are the public custom properties of packaged skins; everything else
+   inside a skin is private and may change between releases. Set on
+   video-player: custom properties inherit through the skin's shadow DOM. */
+video-player {
+  /* sliders, highlighted controls, primary actions — like .button background */
+  --media-accent-color: var(--color-primary);
+  /* text on the accent, like .button color. contrast-color() is unavailable on
+     our supported browsers, so the pair must always be set together */
+  --media-accent-text-color: var(--color-text-white);
+  /* same corner radius as buttons and inputs */
+  --media-border-radius: var(--border-radius);
+  /* keyboard focus ring in the brand color */
+  --media-focus-ring-color: var(--color-primary);
+  /* same font stack as the app (html { font-family: sans-serif }) */
+  --media-font-family: sans-serif;
+  /* scale controls from the document root font size like the rest of the app
+     (default is a fixed 16px) */
+  --media-scale-unit: 1rem;
 }

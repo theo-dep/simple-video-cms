@@ -181,7 +181,7 @@ All third party files are available offline.
 #### htm
 
 - https://github.com/developit/htm
-- MIT License
+- Apache License Version 2.0
 
 #### Fuse.js
 
@@ -195,18 +195,14 @@ All third party files are available offline.
 
 #### Video.js
 
+- Packages: `@videojs/html` and `@videojs/hlsjs-video`
 - https://github.com/videojs/video.js
 - Apache License Version 2.0
 
-#### videojs-mobile-ui
+#### workbox-window
 
-- https://github.com/mister-ben/videojs-mobile-ui
+- https://github.com/GoogleChrome/workbox
 - MIT License
-
-#### videojs-yt-style
-
-- https://github.com/paidless/videojs-yt-style
-- Unlicensed
 
 #### SVG-Spinners
 

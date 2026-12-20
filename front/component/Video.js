@@ -1,11 +1,18 @@
 import { html } from 'htm/preact';
 import { useEffect, useRef } from 'preact/hooks';
-import videojs from 'video.js';
+import { createHlsSessionLoader } from 'videojs-player';
 import { api } from '../api.js';
 import { swApi } from '../store/wb.js';
 
-import 'videojs-yt-style';
-import 'videojs-mobile-ui';
+// Video.js 10 plays HLS through hls.js (MSE), except on Safari where the
+// native HLS stack is used: it drops the ?session= query, so the service
+// worker re-attaches the session there.
+// Feature detection: Safari is the only browser with native HLS support
+// (canPlayType returns non-empty for the HLS MIME type).
+function supportsNativeHls() {
+  const video = document.createElement('video');
+  return video.canPlayType('application/vnd.apple.mpegurl') !== '';
+}
 
 function notifyVideoSession(videoId, session) {
   if (!session) return;
@@ -13,89 +20,88 @@ function notifyVideoSession(videoId, session) {
 }
 
 export default function Video({ videoId }) {
-  const videoRef = useRef(null);
+  const mediaRef = useRef(null);
   const playerRef = useRef(null);
 
   useEffect(() => {
-    if (!videoRef.current) return;
-
-    // Dispose any existing player first to prevent memory leaks
-    if (playerRef.current) {
-      playerRef.current.dispose();
-      playerRef.current = null;
-    }
-
-    const existingPlayer = videojs.getPlayer(videoRef.current);
-    if (existingPlayer) {
-      existingPlayer.dispose();
-    }
-
-    playerRef.current = videojs(videoRef.current, {
-      html5: {
-        vhs: {
-          // Safari 11.1 MSE playback stalls after the initial buffer: let
-          // Safari use its native HLS stack, the worker re-attaches the
-          // video session on sessionless requests (same path as iPhone)
-          overrideNative: !videojs.browser.IS_SAFARI,
-          withCredentials: false,
-        },
-        nativeVideoTracks: false,
-        nativeAudioTracks: false,
-      },
-      fluid: true,
-      preload: 'metadata',
-      playbackRates: [0.25, 0.5, 0.75, 1, 1.5, 2],
-    });
-
+    const media = mediaRef.current;
     const player = playerRef.current;
+    if (!media || !player) return;
 
-    // player.mobileUi();
-    player.ytStyle();
+    // Right-click stays fully disabled on the player (anti-download). Block the
+    // contextmenu event in the capture phase on the player element: it never
+    // reaches the skin's own context menu in its shadow DOM, and preventDefault
+    // keeps the browser menu away too. A bubble-phase preventDefault on the
+    // media alone would not stop the skin menu from opening.
+    const blockContextMenu = (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    player.addEventListener('contextmenu', blockContextMenu, { capture: true });
 
-    let videoSession = null;
-    // Timestamp of the last api call that refreshed the session server side
-    // (add, start, reset): the server expires a session after 60 s of inactivity
-    let sessionApiAt = 0;
+    let disposed = false;
+
+    // Player state shared with the hls.js session loader
+    // (front/videojs/hls-session-loader.js): the loader reads the current session and
+    // the seeking flag on every segment request
+    const state = {
+      session: null,
+      sessionApiAt: 0,
+      isSeeking: false,
+      pendingLoader: null,
+    };
+
+    const SessionLoader = createHlsSessionLoader(state);
+
+    function isNativeHls() {
+      return media.engineName === 'browser';
+    }
 
     async function ensureVideoSession() {
-      if (!videoSession) {
+      if (!state.session) {
         const response = await api.addVideoSession(videoId).catch((err) => console.error(err));
-        videoSession = response?.json?.session ?? null;
-        sessionApiAt = Date.now();
-        notifyVideoSession(videoId, videoSession);
+        state.session = response?.json?.session ?? null;
+        state.sessionApiAt = Date.now();
+        notifyVideoSession(videoId, state.session);
       }
-      return videoSession;
+      return state.session;
     }
 
     // iOS native HLS drops the ?session= query: the worker re-attaches the
     // session, so it must know it before any segment request
 
     (async () => {
+      await customElements.whenDefined('hlsjs-video');
+      if (disposed) return;
+
       // The server requires a session before any segment request, but a hanging request offline must not block playback.
       await Promise.race([ensureVideoSession(), new Promise((resolve) => setTimeout(() => resolve(null), 3000))]);
+      if (disposed) return;
 
-      player.src({
-        src: api.videoPlaylistPath(videoId, videoSession),
-        type: 'application/x-mpegURL',
-      });
+      media.source = {
+        src: api.videoPlaylistPath(videoId, state.session),
+        type: 'application/vnd.apple.mpegurl',
+        preferPlayback: supportsNativeHls() ? 'native' : 'mse',
+        engine: { hlsJs: { fLoader: SessionLoader } },
+      };
     })();
 
     // After a pause longer than the server session duration, the session is
-    // expired: request a fresh one. The xhr hook and the worker send it with
-    // the next segment requests, no player reload needed.
+    // expired: request a fresh one. The loader sends it with the next segment
+    // requests, no player reload needed.
     const SESSION_RENEW_AFTER_MS = 50000;
 
     async function renewExpiredSession() {
-      if (!videoSession || Date.now() - sessionApiAt < SESSION_RENEW_AFTER_MS) return;
+      if (!state.session || Date.now() - state.sessionApiAt < SESSION_RENEW_AFTER_MS) return;
 
       const response = await api.addVideoSession(videoId).catch((err) => console.error(err));
       const session = response?.json?.session ?? null;
       if (!session) return;
 
-      videoSession = session;
+      state.session = session;
       notifyVideoSession(videoId, session);
       await api.startVideoSession(videoId, session).catch((err) => console.error(err));
-      sessionApiAt = Date.now();
+      state.sessionApiAt = Date.now();
     }
 
     let isSessionStarted = false;
@@ -110,113 +116,84 @@ export default function Video({ videoId }) {
       if (isSessionStarted) return;
       isSessionStarted = true;
       await api.startVideoSession(videoId, session).catch((err) => console.error(err));
-      sessionApiAt = Date.now();
+      state.sessionApiAt = Date.now();
     }
 
-    player.on('play', ensureSessionStarted);
+    media.addEventListener('play', ensureSessionStarted);
 
     // Playback started offline has no session: create it when the connection
-    // is back, the xhr hook below attaches it to the segment requests
+    // is back, the loader above attaches it to the segment requests
     async function recoverVideoSession() {
-      if (!videoSession) {
+      if (!state.session) {
         await ensureSessionStarted();
-        if (!videoSession) return;
+        if (!state.session) return;
 
-        // Native HLS playback (e.g. iPhone) has no xhr hook: the playlist must
+        // Native HLS playback (e.g. iPhone) has no loader hook: the playlist must
         // be loaded again for its segment uris to carry the session
-        if (!player.tech({ IWillNotUseThisInPlugins: true }).vhs) {
-          player.src({ src: api.videoPlaylistPath(videoId, videoSession), type: 'application/x-mpegURL' });
+        if (isNativeHls()) {
+          media.src = api.videoPlaylistPath(videoId, state.session);
         }
       }
     }
     window.addEventListener('online', recoverVideoSession);
 
-    // patch video.js to stop fetching a hls segment during seeking
-    // this is made to synchronise the reset session api with seeking
+    // Hold segment requests during a seek so the reset session api
+    // synchronises with it (the server bans jumps): the loader defers them,
+    // the reset fires when the seek settles, then the held request is released
 
-    let isSeeking = false;
     let debounce = null;
-    let lastBlocked = null;
-
-    let originalVhsXhr = null;
-
-    player.on('xhr-hooks-ready', () => {
-      originalVhsXhr = player.tech({ IWillNotUseThisInPlugins: true }).vhs.xhr;
-
-      player.tech({ IWillNotUseThisInPlugins: true }).vhs.xhr = function (options, callback) {
-        // The playlist may carry an expired session (long pause): always send
-        // the current one with segment requests
-        let isSegment = false;
-        if (options.uri) {
-          const url = new URL(options.uri, location.href);
-          isSegment = url.pathname.endsWith('.ts');
-          if (isSegment && videoSession) {
-            url.searchParams.set('session', videoSession);
-            options.uri = url.href;
-          }
-        }
-
-        if (isSeeking && isSegment) {
-          lastBlocked = { options, callback };
-          return {
-            abort: () => {},
-            addEventListener: () => {},
-          };
-        }
-
-        return originalVhsXhr(options, callback);
-      };
-    });
 
     async function onSeekEnd() {
-      if (videoSession) {
-        await api.resetVideoSession(videoId, videoSession).catch((err) => console.error(err));
-        sessionApiAt = Date.now();
+      if (state.session) {
+        await api.resetVideoSession(videoId, state.session).catch((err) => console.error(err));
+        state.sessionApiAt = Date.now();
       }
-      isSeeking = false;
-
-      if (lastBlocked && originalVhsXhr) {
-        originalVhsXhr(lastBlocked.options, lastBlocked.callback);
-        lastBlocked = null;
-      }
+      state.isSeeking = false;
+      state.pendingLoader?.release();
     }
 
-    player.on('seeking', () => {
-      // Native HLS (iPhone, old Safari) has no blocked-xhr sync with the
-      // reset api: fire the reset right away to stay ahead of the segment
-      // request at the seek target
-      if (!player.tech({ IWillNotUseThisInPlugins: true }).vhs && videoSession) {
-        api.resetVideoSession(videoId, videoSession).catch((err) => console.error(err));
-        sessionApiAt = Date.now();
+    function onSeeking() {
+      // Native HLS (iPhone, Safari) has no loader to hold segment requests:
+      // fire the reset right away to stay ahead of the segment request at the
+      // seek target
+      if (isNativeHls() && state.session) {
+        api.resetVideoSession(videoId, state.session).catch((err) => console.error(err));
+        state.sessionApiAt = Date.now();
       }
 
-      isSeeking = true;
+      state.isSeeking = true;
       clearTimeout(debounce);
       debounce = setTimeout(onSeekEnd, 300);
-    });
+    }
+
+    media.addEventListener('seeking', onSeeking);
 
     return () => {
+      disposed = true;
+      player.removeEventListener('contextmenu', blockContextMenu, { capture: true });
       window.removeEventListener('online', recoverVideoSession);
+      media.removeEventListener('play', ensureSessionStarted);
+      media.removeEventListener('seeking', onSeeking);
+      clearTimeout(debounce);
 
-      if (videoSession) {
-        api.clearVideoSession(videoId, videoSession).catch((err) => console.error(err));
+      if (state.session) {
+        api.clearVideoSession(videoId, state.session).catch((err) => console.error(err));
         swApi.setVideoSession(videoId, null).catch((err) => console.error(err));
       }
-
-      if (playerRef.current) {
-        playerRef.current.dispose();
-        playerRef.current = null;
-      }
-      clearTimeout(debounce);
+      state.pendingLoader = null;
+      playerRef.current = null;
+      mediaRef.current = null;
     };
   }, [videoId]);
 
+  // disableremoteplayback on the media: the skin's Cast and AirPlay buttons read
+  // the remote playback availability from the media and hide themselves when
+  // it is unsupported, which is what this attribute makes them.
   return html`
-    <video ref=${videoRef} onContextMenu=${(e) => e.preventDefault()} id="video-player" class="video-js vjs-default-skin" controls playsinline>
-      <p class="vjs-no-js">
-        To view this video please enable JavaScript and upgrade to a browser that
-        <a href="https://videojs.com/html5-video-support/" target="_blank">supports HTML5 video</a>.
-      </p>
-    </video>
+    <video-player ref=${playerRef} default-playback-rates="0.25 0.5 0.75 1 1.5 2">
+      <video-neutral-skin id="video-player">
+        <hlsjs-video ref=${mediaRef} playsinline preload="metadata" disableremoteplayback></hlsjs-video>
+      </video-neutral-skin>
+    </video-player>
   `;
 }

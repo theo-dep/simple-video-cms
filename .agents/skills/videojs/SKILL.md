@@ -97,12 +97,22 @@ Every player has three parts plus optional extensions; names are examples.
 - **Custom UI reads state through the player**: `PlayerController` in HTML,
   `usePlayer` in React.
 
-## Watch for Video.js 8
+## Choose the Video.js package
 
-The `video.js` npm package is Video.js 8; Video.js 10 ships as `@videojs/*`.
-A `class="video-js"`, `data-setup`, or `videojs(...)` call means the project is
-on v8; confirm the user wants to migrate before rewriting, then follow the
-Migrate from Video.js 8 guide. Video.js 8 docs live at `legacy.videojs.org`.
+- **Video.js 8** (`videojs()` calls, `class="video-js"` or `data-setup`): pin
+  `video.js@8` unless the user asks to migrate. Video.js 8 docs live at
+  `legacy.videojs.org`.
+- **HTML, Web Components, Vue or Svelte**: use `@videojs/html`.
+- **React**: use `@videojs/react`.
+- **Script tag without a bundler**: load `@videojs/cdn` with the same exact
+  version in every URL.
+- **Playback engines**: install separate adapters such as `@videojs/hlsjs-video`
+  for HLS or `@videojs/dash-video` for DASH.
+
+`video.js@10` contains no player and registers no elements. It arrives
+transitively through `@videojs/core`; do not add or import it to build a player.
+Its Video.js 8-shaped exports throw `VJS8_LEGACY_*` errors. For those errors,
+either pin `video.js@8` or follow the matching migration guide.
 
 ## Where to start, by task
 

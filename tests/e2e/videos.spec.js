@@ -13,7 +13,7 @@ async function seededVideos() {
 }
 
 test.describe('videos', () => {
-  // The player mounts only after the lazy video.js chunk (~2.4 MB with its inline sourcemap in the
+  // The player mounts only after the lazy Video.js 10 bundle (~8.8 MB with its inline sourcemap in the
   // dev build) is fetched through the CI tunnel; on a slow link that exceeds the default 15 s expect
   // timeout (seen on chromium: h1/player assertions timed out while firefox/webkit passed).
   const PLAYER_TIMEOUT = 45_000;
@@ -25,13 +25,14 @@ test.describe('videos', () => {
   });
 
   test('the public video page renders the player', async ({ page }) => {
-    test.slow(); // the lazy video.js chunk can take a while through the tunnel
+    test.slow(); // the lazy Video.js 10 bundle can take a while through the tunnel
     const { publicVideo } = await seededVideos();
     await page.goto(`/video/${publicVideo.id}`);
     // the h1 sits inside the Suspense boundary of the lazy Video component: it only enters the DOM
-    // once the video.js chunk has loaded and the loader is gone — wait for the player first, then
+    // once the Video.js bundle has loaded and the loader is gone — wait for the player first, then
     // the title is already there
-    // video.js moves the video-js class to its wrapper div, so the stable selector is the video element id
+    // the stable selector is the id of the <video-neutral-skin> element: the player
+    // and media elements are display:contents and have no box of their own
     await expect(page.locator('#video-player')).toBeVisible({ timeout: PLAYER_TIMEOUT });
     await expect(page.locator('h1')).toHaveText(publicVideo.title);
     // anonymous visitors must not get the restricted view

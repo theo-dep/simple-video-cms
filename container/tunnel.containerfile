@@ -12,7 +12,7 @@ WORKDIR /app
 
 COPY package.json package-lock.json ./
 
-# --ignore-scripts skips the project postinstall (needs front/)
+# --ignore-scripts keeps dependency install scripts out of the image build
 # the @theo-dep/tunnelpp binary download is run manually
 RUN npm ci --ignore-scripts \
     && node node_modules/@theo-dep/tunnelpp/scripts/install.js \

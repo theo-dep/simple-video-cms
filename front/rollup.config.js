@@ -6,7 +6,19 @@ import { rollupPluginHTML as html } from '@web/rollup-plugin-html';
 import babel from '@rollup/plugin-babel';
 import replace from '@rollup/plugin-replace';
 import { injectManifest } from 'rollup-plugin-workbox';
-import { videojsEntries, babelTargets, excludeCoreJs, onwarn } from './rollup.shared.js';
+import { onwarn, babelTargets } from './rollup.shared.js';
+
+// core-js is already ES5-compatible: polyfill injection into its own modules
+// creates import cycles that break the commonjs plugin's lazy wrappers
+const excludeCoreJs = [/node_modules[\\/]core-js[\\/]/];
+
+// Video.js 10 player entry, built as its own bundle: the main bundle
+// externalizes 'videojs-player' and maps it to the file emitted by this build.
+// No babel: the @videojs packages already target these browsers.
+const videojsPlayerEntry = {
+  input: 'front/videojs/videojs-player.js',
+  plugins: [nodeResolve({ browser: true }), commonjs()],
+};
 
 const SRC_HTML_FILE = 'index.html';
 const SRC_HTML = `front/${SRC_HTML_FILE}`;
@@ -62,50 +74,58 @@ function deleteProdHtmlFile() {
   };
 }
 
+// ES2022 output: the app targets Safari 16.4+ (Video.js 10 minimum)
 const terserOptions = {
-  ecma: 2017,
+  ecma: 2022,
   warnings: true,
   compress: { passes: 2 },
 };
 
-// external video.js and its plugins are hashed
-function hashPathsPlugin() {
-  return {
-    name: 'hash-paths',
-    outputOptions(options) {
-      if (!existsSync(DIST_DIR)) {
-        return options;
-      }
+function createPlayerPathTracker() {
+  let playerFileName = null;
 
-      options.paths = options.paths || {};
-      const fileMappings = {
-        'video.js': 'video.es-',
-        'videojs-yt-style': 'videojs-yt-style-',
-        'videojs-mobile-ui': 'videojs-mobile-ui-',
+  return {
+    capturePlugin() {
+      return {
+        name: 'capture-player-path',
+        writeBundle(_options, bundle) {
+          const entry = Object.values(bundle).find((file) => file.type === 'chunk' && file.isEntry && file.name === 'videojs-player');
+          if (!entry) throw new Error('No player entry found in the videojs-player bundle');
+          playerFileName = entry.fileName;
+        },
       };
-      const files = readdirSync(DIST_DIR).filter((f) => f.endsWith('.js'));
-      for (const [key, prefix] of Object.entries(fileMappings)) {
-        const matchingFile = files.find((file) => file.startsWith(prefix));
-        if (matchingFile) {
-          options.paths[key] = `./${matchingFile}`;
-        }
-      }
-      return options;
+    },
+
+    pathsPlugin() {
+      return {
+        name: 'hash-paths',
+        outputOptions(options) {
+          if (!playerFileName) throw new Error('videojs-player must be emitted before the main bundle');
+          options.paths = { ...options.paths, 'videojs-player': `./${playerFileName}` };
+          return options;
+        },
+      };
     },
   };
 }
 
+const playerPathTracker = createPlayerPathTracker();
+
 export default [
-  ...videojsEntries.map((entry) => ({
-    ...entry,
+  // Video.js 10 player bundle, external to the main bundle.
+  // inlineDynamicImports: one self-contained file so the main bundle can map
+  // 'videojs-player' to the entry chunk (no facade/chunk split).
+  {
+    ...videojsPlayerEntry,
     onwarn,
-    plugins: [...entry.plugins, hashPathsPlugin(), terser({ ...terserOptions, module: true })],
+    plugins: [...videojsPlayerEntry.plugins, terser({ ...terserOptions, module: true }), playerPathTracker.capturePlugin()],
     output: {
       dir: `${DIST_DIR}`,
       format: 'es',
       entryFileNames: '[name]-[hash].js',
+      inlineDynamicImports: true,
     },
-  })),
+  },
 
   // Main Bundle
   {
@@ -119,9 +139,9 @@ export default [
       entryFileNames: '[name]-[hash].js',
       chunkFileNames: '[name]-[hash].js',
     },
-    external: ['video.js', 'videojs-yt-style', 'videojs-mobile-ui'],
+    external: ['videojs-player'],
     plugins: [
-      hashPathsPlugin(),
+      playerPathTracker.pathsPlugin(),
       html({
         minify: true,
         minifyCss: true,

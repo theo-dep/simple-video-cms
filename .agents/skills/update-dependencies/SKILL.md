@@ -174,9 +174,27 @@ If the bump breaks dependents (peer conflict detected in the diff, or
 2. If no conflict detected, continue normally.
 
 After an accepted npm cherry-pick: `npm install` to update the local lockfile if
-needed, then re-run the tests (step 4). Note: `npm install` runs the project's
-`postinstall` (`npx rollup -c front/rollup-dev.config.js`) as well as the scripts
-of updated dependencies.
+needed, then re-run the tests (step 4). Note: `npm install` also runs the install
+scripts of updated dependencies (see `allowScripts` below). **Maintain the dev
+importmap after a bump**: dependencies loaded directly by the browser in dev are
+resolved through the importmap in `front/index.html`. After bumping such a
+dependency, always pass every application entry point together so cleanup cannot
+remove another graph. For this project, run from the repository root:
+
+```bash
+# Fail on resolution warnings, missing/stale entries and unused existing entries
+node scripts/gen-importmap.mjs front/index.js videojs-player=front/videojs/videojs-player.js --check
+
+# Merge new/changed entries without deleting existing ones
+node scripts/gen-importmap.mjs front/index.js videojs-player=front/videojs/videojs-player.js --write
+
+# Replace the importmap and prune unused entries; refused when warnings make the graph incomplete
+node scripts/gen-importmap.mjs front/index.js videojs-player=front/videojs/videojs-player.js --write --prune
+```
+
+Every run reports existing entries outside the generated graph. Entries may be
+bare specifiers, source files, or `alias=file` pairs; see the script header. A
+new or renamed bare specifier otherwise breaks the page at runtime in dev.
 
 **Install scripts (`allowScripts`)**: npm v12 blocks dependency install scripts
 unless they are allowed in the root `package.json` `allowScripts` field, which

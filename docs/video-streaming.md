@@ -10,7 +10,9 @@ sessions, anti-scraping rules) is described in [video-session.md](video-session.
 - `back/modules/video_user.cpp`: `video_playlist`, `video_segment`, `thumbnail`,
   helpers `has_video_right`, `request_from_video`, `request_from_sw`, `playlist_with_session`.
 - `back/database.cpp`: storage paths (`video_path`, `hls_video_path`, `thumbnail_path`) and file reads.
-- `front/component/Video.js`: video.js player. `front/pages/WatchVideo.js`: page that lazy-loads it.
+- `front/component/Video.js`: Video.js 10 player (`front/videojs/videojs-player.js` entry, served raw in dev through the
+  importmap and bundled by rollup in prod; `front/videojs/hls-session-loader.js` session loader.
+  `front/pages/WatchVideo.js`: page that lazy-loads it.
 - `front/sw.js`: service worker caching (online cache and offline downloads).
 
 ## Upload and processing
@@ -61,9 +63,10 @@ data/thumbnails/<id>
 
 ## Playback in the front
 
-`Video.js` creates a video session (`/api/add-video-session`), then gives video.js the playlist URL with that session.
-video.js plays HLS with its VHS engine (MSE), except on Safari where the native HLS stack is used. A VHS xhr hook always
-puts the current session on segment URLs; on native HLS (iOS drops the query string) the service worker re-attaches it
+`Video.js` creates a video session (`/api/add-video-session`), then gives the player the playlist URL with that session.
+Video.js 10 plays HLS with hls.js (MSE), except on Safari where the native HLS stack is used. The hls.js fragment loader
+(`front/videojs/hls-session-loader.js`) always puts the current session on segment URLs and holds them during seeks (see
+[video-session.md](video-session.md)); on native HLS (iOS drops the query string) the service worker re-attaches it
 from an in-memory map filled by `swApi.setVideoSession`.
 
 The service worker caches playlists and segments **without** the session in their cache key (`CACHE_VIDEOS`, cache

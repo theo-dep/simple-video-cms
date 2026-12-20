@@ -11,7 +11,11 @@ It is **not** the login session (`back/session.*`, cookie): both are checked on 
   injectable clock for the tests.
 - `back/modules/video_user.cpp`: routes `add/start/reset/clear-video-session` and `video_segment`; one `VideoSession` instance is
   created in `server::start()` and shared by all requests; the handlers take the concrete `VideoSession`.
-- `front/component/Video.js`: player side of the protocol. `front/sw.js`: session re-attachment and offline download.
+- `front/component/Video.js`: player side of the protocol. `front/videojs/hls-session-loader.js`: the hls.js fragment loader
+  that carries the session on segment requests and holds them during seeks. `front/videojs/videojs-player.js`: the Video.js 10
+  player entry (registers the elements, exposes the loader factory; served raw in dev through the importmap in
+  `front/index.html`, bundled by rollup in prod — `scripts/gen-importmap.mjs` keeps the importmap in sync with
+  the player module graph). `front/sw.js`: session re-attachment and offline download.
 - Tests: `back/tests/test_videosession.cpp` (rules, with an injected clock), `back/tests/test_video_user.cpp`
   (routes, against the real `VideoSession`).
 
@@ -70,13 +74,18 @@ banned and logged instead of silently disappearing.
 
 ## Front protocol (`front/component/Video.js`)
 
+The player is Video.js 10 (`<video-player>` + Neutral skin + `<hlsjs-video>`, registered by the `front/videojs/videojs-player.js`
+entry). HLS plays through hls.js (MSE), except on Safari where the native HLS stack is used.
+
 - On mount: create a session (max 3 s wait so offline playback is not blocked), pass it in the playlist URL, send it to
   the service worker (`swApi.setVideoSession`) for iOS native HLS which drops query strings.
 - On `play`: `start` once. After a pause of more than 50 s since the last session api call, a **new** session is created
-  and started (the old one has expired server side); the VHS xhr hook puts the current session on every segment URL.
-- On `seeking`: segment requests are held until the seek settles (300 ms debounce), then `reset`, then the held request
-  is released. On native HLS the reset is fired immediately.
-- When back online without a session: create and start one. On unmount: `clear` and forget it in the service worker.
+  and started (the old one has expired server side); the hls.js fragment loader (`front/videojs/hls-session-loader.js`) puts the
+  current session on every segment URL.
+- On `seeking`: the loader holds segment requests until the seek settles (300 ms debounce), then `reset`, then the held
+  request is released. On native HLS (no loader hook) the reset is fired immediately.
+- When back online without a session: create and start one; on native HLS the playlist is loaded again so its segment
+  uris carry the session. On unmount: `clear` and forget it in the service worker.
 - Offline download (`front/sw.js`): creates and starts its own session, downloads the playlist and every segment in
   order, then clears the session.
 

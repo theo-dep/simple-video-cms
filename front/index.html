@@ -18,9 +18,6 @@
     <link rel="apple-touch-startup-image" href="/assets/icons/apple-touch-startup-image.png" />
 
     <link rel="stylesheet" href="/node_modules/bootstrap-icons/font/bootstrap-icons.css" media="print" onload="this.media = 'all'" />
-    <link rel="stylesheet" href="/node_modules/video.js/dist/video-js.css" media="print" onload="this.media = 'all'" />
-    <link rel="stylesheet" href="/node_modules/videojs-mobile-ui/dist/videojs-mobile-ui.css" media="print" onload="this.media = 'all'" />
-    <link rel="stylesheet" href="/node_modules/videojs-yt-style/dist/videojs-yt-style.css" media="print" onload="this.media = 'all'" />
 
     <!-- Variables and base must come first -->
     <link rel="stylesheet" href="/assets/components/_variables.css" media="print" onload="this.media = 'all'" />
@@ -55,23 +52,56 @@
     <link rel="stylesheet" href="/assets/components/VideoThumbnail.css" media="print" onload="this.media = 'all'" />
     <link rel="stylesheet" href="/assets/components/WatchVideo.css" media="print" onload="this.media = 'all'" />
     <link rel="icon" href="/assets/img/icon.svg" type="image/png" />
+    <!-- Dev importmap: regenerate all entry points together after dependency bumps:
+         node scripts/gen-importmap.mjs front/index.js videojs-player=front/videojs/videojs-player.js --write --prune
+         Every run reports unused entries; --check verifies resolution, drift and cleanup. -->
     <script type="importmap">
       {
         "imports": {
-          "preact": "/node_modules/preact/dist/preact.mjs",
-          "preact/hooks": "/node_modules/preact/hooks/dist/hooks.mjs",
-          "preact/compat": "/node_modules/preact/compat/dist/compat.mjs",
-          "htm": "/node_modules/htm/dist/htm.mjs",
-          "htm/preact": "/node_modules/htm/preact/index.mjs",
-          "preact-iso": "/node_modules/preact-iso/src/index.js",
-          "preact-iso/router": "/node_modules/preact-iso/src/router.js",
-          "preact-iso/lazy": "/node_modules/preact-iso/src/lazy.js",
+          "@lit/context": "/node_modules/@lit/context/index.js",
           "@preact/signals": "/node_modules/@preact/signals/dist/signals.mjs",
           "@preact/signals-core": "/node_modules/@preact/signals-core/dist/signals-core.mjs",
+          "@svta/cml-error-codes": "/node_modules/@svta/cml-error-codes/dist/index.js",
+          "@videojs/core": "/node_modules/@videojs/core/dist/default/index.js",
+          "@videojs/core/dom": "/node_modules/@videojs/core/dist/default/dom.js",
+          "@videojs/core/i18n": "/node_modules/@videojs/core/dist/default/i18n.js",
+          "@videojs/core/i18n/text/container": "/node_modules/@videojs/core/dist/default/i18n/text/container.js",
+          "@videojs/element": "/node_modules/@videojs/element/dist/default/index.js",
+          "@videojs/element/context": "/node_modules/@videojs/element/dist/default/context.js",
+          "@videojs/hlsjs-video": "/node_modules/@videojs/hlsjs-video/dist/default/index.js",
+          "@videojs/html": "/node_modules/@videojs/html/dist/default/index.js",
+          "@videojs/html/media/hlsjs-video": "/node_modules/@videojs/html/dist/default/define/media/hlsjs-video.js",
+          "@videojs/html/video/neutral-skin": "/node_modules/@videojs/html/dist/default/define/video/neutral-skin.js",
+          "@videojs/media": "/node_modules/@videojs/media/dist/default/index.js",
+          "@videojs/media/dom": "/node_modules/@videojs/media/dist/default/dom.js",
+          "@videojs/media/media-tracks": "/node_modules/@videojs/media/dist/default/media-tracks.js",
+          "@videojs/native-hls-video": "/node_modules/@videojs/native-hls-video/dist/default/index.js",
+          "@videojs/spf/dom": "/node_modules/@videojs/spf/dist/default/dom.js",
+          "@videojs/spf/hls": "/node_modules/@videojs/spf/dist/default/hls.js",
+          "@videojs/store": "/node_modules/@videojs/store/dist/default/index.js",
+          "@videojs/store/html": "/node_modules/@videojs/store/dist/default/html.js",
+          "@videojs/utils/array": "/node_modules/@videojs/utils/dist/array.js",
+          "@videojs/utils/dom": "/node_modules/@videojs/utils/dist/dom.js",
+          "@videojs/utils/events": "/node_modules/@videojs/utils/dist/events.js",
+          "@videojs/utils/function": "/node_modules/@videojs/utils/dist/function.js",
+          "@videojs/utils/i18n": "/node_modules/@videojs/utils/dist/i18n.js",
+          "@videojs/utils/number": "/node_modules/@videojs/utils/dist/number.js",
+          "@videojs/utils/object": "/node_modules/@videojs/utils/dist/object.js",
+          "@videojs/utils/percent": "/node_modules/@videojs/utils/dist/percent.js",
+          "@videojs/utils/predicate": "/node_modules/@videojs/utils/dist/predicate.js",
+          "@videojs/utils/string": "/node_modules/@videojs/utils/dist/string.js",
+          "@videojs/utils/time": "/node_modules/@videojs/utils/dist/time.js",
           "fuse.js": "/node_modules/fuse.js/dist/fuse.mjs",
-          "video.js": "/build/video.es.js",
-          "videojs-yt-style": "/build/videojs-yt-style.js",
-          "videojs-mobile-ui": "/build/videojs-mobile-ui.js",
+          "hls.js": "/node_modules/hls.js/dist/hls.mjs",
+          "htm": "/node_modules/htm/dist/htm.mjs",
+          "htm/preact": "/node_modules/htm/preact/index.mjs",
+          "preact": "/node_modules/preact/dist/preact.mjs",
+          "preact-iso": "/node_modules/preact-iso/src/index.js",
+          "preact-render-to-string": "/node_modules/preact-render-to-string/dist/index.mjs",
+          "preact/compat": "/node_modules/preact/compat/dist/compat.mjs",
+          "preact/hooks": "/node_modules/preact/hooks/dist/hooks.mjs",
+          "signal-polyfill": "/node_modules/signal-polyfill/dist/index.js",
+          "videojs-player": "/videojs/videojs-player.js",
           "workbox-window": "/node_modules/workbox-window/build/workbox-window.prod.mjs"
         }
       }
