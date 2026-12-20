@@ -47,6 +47,8 @@ instead of repeating them (see the code style section of `common/AGENTS.md`: "Sa
 
 ## Rules
 
+- All project content is written in English: code comments, commit messages, docs (`README.md`, `docs/`), skills
+  (`.agents/skills/`) and agent instruction files (`AGENTS.md`).
 - Run every command from the repository root (CMake presets, `Justfile`, `package.json` and configs live there).
 - Before saying a task is done, run `just check-back` and/or `just check-front` for the parts you changed, or `just check` for both.
 - Any change of behaviour comes with a test. Write or update the test first, check it fails, then fix the code.
@@ -54,6 +56,10 @@ instead of repeating them (see the code style section of `common/AGENTS.md`: "Sa
   table in `.gitlab-ci/AGENTS.md`.
 - Never edit generated or vendored content: `build/`, `dist/`, `coverage/`, `node_modules/`.
 - Do not add dependencies (`vcpkg.json`, `package.json`) without asking.
+- The `Third Parties` section of `README.md` lists only direct production
+  dependencies (name, URL, license): no dev dependencies, no transitive
+  dependencies, no external tools (Node.js, vcpkg). Keep it in sync when a
+  dependency is added/removed or its license/URL changes.
 - Format only the files you changed (see each `AGENTS.md`), never the whole repository with `just format`.
 - Markdown and YAML/JSON are formatted with Prettier too: run `npx prettier --check <changed files>` (or `--write`) on
   every `.md`/`.yml`/`.json` you touch — the pre-commit hook enforces it (`files: \.(js|mjs|cjs|css|html|json|md|yml|yaml)$`
