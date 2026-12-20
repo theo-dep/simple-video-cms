@@ -5,7 +5,20 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get -qq update && \
     apt-get install -y -qq --no-install-recommends \
         ca-certificates \
+        curl \
         gnupg
+
+# Node.js 26 LTS via NodeSource (replaces Ubuntu's npm/nodejs which ships Node 20).
+# NodeSource uses a single "nodistro" suite, compatible with any Debian/Ubuntu release.
+RUN curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | \
+        gpg --dearmor -o /usr/share/keyrings/nodesource.gpg && \
+    chmod 644 /usr/share/keyrings/nodesource.gpg && \
+    echo "Types: deb" | tee /etc/apt/sources.list.d/nodesource.sources > /dev/null && \
+    echo "URIs: https://deb.nodesource.com/node_26.x" | tee -a /etc/apt/sources.list.d/nodesource.sources > /dev/null && \
+    echo "Suites: nodistro" | tee -a /etc/apt/sources.list.d/nodesource.sources > /dev/null && \
+    echo "Components: main" | tee -a /etc/apt/sources.list.d/nodesource.sources > /dev/null && \
+    echo "Architectures: amd64" | tee -a /etc/apt/sources.list.d/nodesource.sources > /dev/null && \
+    echo "Signed-By: /usr/share/keyrings/nodesource.gpg" | tee -a /etc/apt/sources.list.d/nodesource.sources > /dev/null
 
 RUN gpg --homedir /tmp --no-default-keyring \
         --keyring gnupg-ring:/usr/share/keyrings/mono-official-archive-keyring.gpg \
@@ -35,7 +48,7 @@ RUN apt-get -qq update && \
         mono-devel \
         nasm \
         ninja-build \
-        npm \
+        nodejs \
         pkg-config \
         python3 \
         python3-pip \

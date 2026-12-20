@@ -14,7 +14,14 @@ Install [vcpkg](https://learn.microsoft.com/en-us/vcpkg/get_started/get-started?
 Install development requirements:
 
 ```bash
-sudo apt install npm cmake clang-22 yasm ninja-build
+sudo apt install cmake clang-22 yasm ninja-build
+```
+
+Install Node.js 26 LTS via [NodeSource](https://github.com/nodesource/distributions):
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_26.x | sudo -E bash -
+sudo apt install -y nodejs
 ```
 
 And Node.js dependencies:
