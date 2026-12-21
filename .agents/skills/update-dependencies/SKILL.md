@@ -19,6 +19,9 @@ effects (local vcpkg, npm conflicts, tests, docker).
 - Do not push branches or docker images without explicit authorization.
 - If a cherry-pick fails (conflict), stop, show the conflict and propose a
   resolution — never resolve silently.
+- If an instruction is ambiguous in a way that materially changes the result
+  (e.g. "latest baseline" can mean latest _release_ or latest _master_), ask
+  the user which one before acting.
 
 ## 1. List available Dependabot commits
 
@@ -88,8 +91,12 @@ commit type (detected via touched files and branch name):
 
 ### vcpkg (touches `vcpkg.json`, branch `dependabot/vcpkg/...`)
 
-The Dependabot commit updates `builtin-baseline` in `vcpkg.json`. The local vcpkg
-checkout must also be synced:
+The Dependabot commit updates `builtin-baseline` in `vcpkg.json`. Two distinct
+workflows exist — **choose with the user before touching anything** ("latest
+baseline" is ambiguous: latest _release_ vs latest _master_).
+
+**A. Keep the Dependabot pin (default).** The local vcpkg checkout must be
+synced to the pinned SHA:
 
 ```bash
 # Read the new baseline from the cherry-picked vcpkg.json
@@ -98,12 +105,38 @@ git -C "$VCPKG_ROOT" fetch
 git -C "$VCPKG_ROOT" checkout <new-builtin-baseline-value>
 ```
 
-If the local checkout has uncommitted changes, report them to the user before
-continuing. Then reconfigure/rebuild: `just configure` then `just build-debug`
-(or `just build-back` for release). If the baseline points to a **new version of
-vcpkg** itself, re-bootstrap the tool:
+**B. Track vcpkg master (only on explicit user request).** The baseline moves
+to the current master HEAD — a **moving target** (it is out of date again at
+the next `git pull`). Rules:
+
+- Do it as a **separate commit** with an exact message (e.g. `Update vcpkg
+baseline to latest master (<sha>)`). **Never amend the Dependabot bump**:
+  amending keeps the Dependabot message ("Bump to 2026.10.16") while the
+  content points to a different commit — message and content contradict each
+  other. Any deviation from the Dependabot pin must be visible in the message.
+- Never use `vcpkg x-update-baseline` to "sync" with a merged commit: it writes
+  the **current HEAD of the local vcpkg checkout** into `builtin-baseline`,
+  ignoring any commit or PR. After a `git pull` on master it silently moves
+  the pin to today's master. To sync with a merged Dependabot commit, use
+  workflow A (checkout the pinned SHA), never pull + x-update-baseline.
+
+```bash
+git -C "$VCPKG_ROOT" checkout master && git -C "$VCPKG_ROOT" pull
+git -C "$VCPKG_ROOT" rev-parse HEAD          # the new baseline SHA
+vcpkg x-update-baseline                      # run from the project root
+# check the diff, then commit separately (rule above)
+```
+
+For both workflows: if the local checkout has uncommitted changes, report them
+to the user before continuing. Then reconfigure/rebuild: `just configure` then
+`just build-debug` (or `just build-back` for release). If the baseline points
+to a **new version of vcpkg** itself, re-bootstrap the tool:
 `"$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics`.
 If `$VCPKG_ROOT` is undefined or the checkout not found, report it to the user.
+If another `vcpkg install` / `cmake` is already running on the project (lock
+`build/vcpkg/vcpkg_installed/vcpkg/vcpkg-running.lock`), wait for it to finish
+before reconfiguring — do not run two configures concurrently on the same
+build directory.
 
 ### npm (touches `package.json` / `package-lock.json`)
 
