@@ -128,6 +128,20 @@ describe('createSessionLoaderClass', () => {
     expect(new URL(instances[0].loaded[0].context.url).searchParams.get('session')).toBe('sess-1');
   });
 
+  it('notifies the owner when a segment load is deferred', () => {
+    const { FakeLoader, instances } = createFakeDefaultLoader();
+    const onDeferredLoad = vi.fn();
+    const state = createState({ isSeeking: true, onDeferredLoad });
+    const SessionLoader = createSessionLoaderClass(state, FakeLoader);
+    const loader = new SessionLoader({});
+
+    loader.load(segmentContext(), {}, createCallbacks());
+
+    expect(instances[0].loaded).toHaveLength(0);
+    expect(state.pendingLoader).toBe(loader);
+    expect(onDeferredLoad).toHaveBeenCalledTimes(1);
+  });
+
   it('aborts a deferred load through onAbort instead of the inner loader', () => {
     const { FakeLoader, instances } = createFakeDefaultLoader();
     const state = createState({ isSeeking: true });

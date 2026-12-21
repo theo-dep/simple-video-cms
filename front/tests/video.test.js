@@ -38,7 +38,7 @@ vi.mock('videojs-player', () => ({
 }));
 
 // The bundle registers the custom elements: stub them for jsdom
-for (const name of ['video-player', 'video-neutral-skin', 'hlsjs-video']) {
+for (const name of ['cms-video-player', 'cms-video-neutral-skin', 'hlsjs-video', 'cms-long-press-rate', 'cms-rotation-fullscreen']) {
   if (!customElements.get(name)) {
     customElements.define(name, class extends HTMLElement {});
   }
@@ -81,15 +81,22 @@ describe('Video component', () => {
   it('renders the Video.js 10 player markup', () => {
     const { container } = render(h(Video, { videoId: '1' }));
 
-    const player = container.querySelector('video-player');
+    const player = container.querySelector('cms-video-player');
     expect(player).toBeInTheDocument();
     expect(player).toHaveAttribute('default-playback-rates', '0.25 0.5 0.75 1 1.5 2');
+    expect(player).toHaveAttribute('orientation-lock-type', 'auto');
 
-    const skin = container.querySelector('video-neutral-skin');
+    const skin = container.querySelector('cms-video-neutral-skin');
     expect(skin).toBeInTheDocument();
     // the skin is the visible player surface: display:contents elements like
-    // video-player and hlsjs-video have no box of their own
+    // cms-video-player and hlsjs-video have no box of their own
     expect(skin).toHaveAttribute('id', 'video-player');
+
+    expect(container.querySelector('cms-long-press-rate')).toBeInTheDocument();
+    const rotation = container.querySelector('cms-rotation-fullscreen');
+    expect(rotation).toBeInTheDocument();
+    expect(rotation).toHaveAttribute('enter-on-rotate');
+    expect(rotation).toHaveAttribute('exit-on-rotate');
 
     const media = getMedia(container);
     expect(media).toBeInTheDocument();
@@ -149,13 +156,18 @@ describe('Video component', () => {
     expect(playerMocks.createHlsSessionLoader.mock.calls[0][0].session).toBe('sess-abc');
   });
 
-  it('prefers native HLS when canPlayType supports it (Safari)', async () => {
+  it('prefers MSE even when canPlayType claims HLS support (Chromium answers "maybe")', async () => {
+    // Chromium's canPlayType answers "maybe" for the HLS MIME type: its native
+    // HLS stack fetches segments with a Range header, which the server rejects
+    // with 403 (anti-download rule). MSE (hls.js) must stay the preferred
+    // engine; the adapter falls back to native HLS by itself when MSE is
+    // unavailable (iOS).
     setNativeHlsSupported(true);
 
     const { container } = render(h(Video, { videoId: '1' }));
 
     await waitFor(() => {
-      expect(getMedia(container).source?.preferPlayback).toBe('native');
+      expect(getMedia(container).source?.preferPlayback).toBe('mse');
     });
   });
 
@@ -194,6 +206,27 @@ describe('Video component', () => {
       expect(clearVideoSessionMock).toHaveBeenCalledWith('1', 'sess-1');
     });
     expect(setVideoSessionMock).toHaveBeenCalledWith('1', null);
+  });
+
+  it('does not reset or release a deferred loader after unmount', async () => {
+    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
+
+    const { container, unmount } = render(h(Video, { videoId: '1' }));
+
+    await waitFor(() => expect(getMedia(container).source).toBeDefined());
+    const media = getMedia(container);
+    const state = playerMocks.createHlsSessionLoader.mock.calls[0][0];
+    media.dispatchEvent(new Event('seeking'));
+    const release = vi.fn();
+    state.pendingLoader = { release };
+
+    unmount();
+    await waitFor(() => expect(clearVideoSessionMock).toHaveBeenCalledWith('1', 'sess-1'));
+    state.onDeferredLoad?.();
+    await Promise.resolve();
+
+    expect(resetVideoSessionMock).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
   });
 
   it('starts video session on play event', async () => {
@@ -240,7 +273,120 @@ describe('Video component', () => {
     expect(resetVideoSessionMock).toHaveBeenCalledWith('1', 'sess-1');
   });
 
-  it('resets video session right away when seeking on native HLS', async () => {
+  it('releases a deferred MSE segment load as soon as its session reset finishes', async () => {
+    vi.useFakeTimers();
+    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
+
+    const { container } = render(h(Video, { videoId: '1' }));
+
+    await vi.advanceTimersByTimeAsync(0);
+    const media = getMedia(container);
+    const state = playerMocks.createHlsSessionLoader.mock.calls[0][0];
+    media.dispatchEvent(new Event('seeking'));
+    expect(state.isSeeking).toBe(true);
+    expect(resetVideoSessionMock).not.toHaveBeenCalled();
+
+    let finishReset;
+    resetVideoSessionMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishReset = resolve;
+        })
+    );
+    const release = vi.fn(() => {
+      state.pendingLoader = null;
+    });
+    state.pendingLoader = { release };
+
+    state.onDeferredLoad();
+
+    expect(resetVideoSessionMock).toHaveBeenCalledTimes(1);
+    expect(release).not.toHaveBeenCalled();
+    expect(state.isSeeking).toBe(true);
+
+    finishReset({ status: 200 });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(state.isSeeking).toBe(false);
+  });
+
+  it('coalesces deferred loads during one reset and releases the latest loader', async () => {
+    vi.useFakeTimers();
+    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
+
+    const { container } = render(h(Video, { videoId: '1' }));
+
+    await vi.advanceTimersByTimeAsync(0);
+    const media = getMedia(container);
+    const state = playerMocks.createHlsSessionLoader.mock.calls[0][0];
+    media.dispatchEvent(new Event('seeking'));
+
+    let finishReset;
+    resetVideoSessionMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishReset = resolve;
+        })
+    );
+    const firstRelease = vi.fn();
+    const latestRelease = vi.fn(() => {
+      state.pendingLoader = null;
+    });
+    state.pendingLoader = { release: firstRelease };
+    state.onDeferredLoad();
+    state.pendingLoader = { release: latestRelease };
+    state.onDeferredLoad();
+
+    expect(resetVideoSessionMock).toHaveBeenCalledTimes(1);
+
+    finishReset({ status: 200 });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(firstRelease).not.toHaveBeenCalled();
+    expect(latestRelease).toHaveBeenCalledTimes(1);
+    expect(state.isSeeking).toBe(false);
+  });
+
+  it('waits for a deferred reset before the final seek reset', async () => {
+    vi.useFakeTimers();
+    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
+
+    const { container } = render(h(Video, { videoId: '1' }));
+
+    await vi.advanceTimersByTimeAsync(0);
+    const media = getMedia(container);
+    const state = playerMocks.createHlsSessionLoader.mock.calls[0][0];
+    media.dispatchEvent(new Event('seeking'));
+
+    let finishDeferredReset;
+    resetVideoSessionMock
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishDeferredReset = resolve;
+          })
+      )
+      .mockResolvedValue({ status: 200 });
+    const release = vi.fn(() => {
+      state.pendingLoader = null;
+    });
+    state.pendingLoader = { release };
+    state.onDeferredLoad();
+
+    await vi.advanceTimersByTimeAsync(300);
+    expect(resetVideoSessionMock).toHaveBeenCalledTimes(1);
+    expect(release).not.toHaveBeenCalled();
+
+    finishDeferredReset({ status: 200 });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(resetVideoSessionMock).toHaveBeenCalledTimes(2);
+    expect(state.isSeeking).toBe(false);
+  });
+
+  it('resets video session right away on the first seek of a burst on native HLS', async () => {
     vi.useFakeTimers();
     addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
 
@@ -254,6 +400,39 @@ describe('Video component', () => {
     media.dispatchEvent(new Event('seeking'));
 
     expect(resetVideoSessionMock).toHaveBeenCalledWith('1', 'sess-1');
+  });
+
+  it('debounces the reset during a native HLS seek burst', async () => {
+    vi.useFakeTimers();
+    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
+
+    const { container } = render(h(Video, { videoId: '1' }));
+
+    await vi.advanceTimersByTimeAsync(0);
+    const media = getMedia(container);
+    expect(media.source).toBeDefined();
+    media.engineName = 'browser';
+
+    // first seek of the burst: reset right away
+    media.dispatchEvent(new Event('seeking'));
+    expect(resetVideoSessionMock).toHaveBeenCalledTimes(1);
+
+    // further seeks inside the burst (a long-press rewind ticks every 50 ms):
+    // no more immediate resets
+    await vi.advanceTimersByTimeAsync(50);
+    media.dispatchEvent(new Event('seeking'));
+    await vi.advanceTimersByTimeAsync(50);
+    media.dispatchEvent(new Event('seeking'));
+    expect(resetVideoSessionMock).toHaveBeenCalledTimes(1);
+
+    // the burst settles: one debounced reset
+    await vi.advanceTimersByTimeAsync(300);
+    expect(resetVideoSessionMock).toHaveBeenCalledTimes(2);
+    expect(resetVideoSessionMock).toHaveBeenLastCalledWith('1', 'sess-1');
+
+    // a new burst after the settle gets its own immediate reset
+    media.dispatchEvent(new Event('seeking'));
+    expect(resetVideoSessionMock).toHaveBeenCalledTimes(3);
   });
 
   it('renews the session on play after 50s', async () => {

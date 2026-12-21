@@ -1,8 +1,10 @@
 /* Homogenize the Video.js 10 skin with the app design tokens (_variables.css).
    These are the public custom properties of packaged skins; everything else
    inside a skin is private and may change between releases. Set on
-   video-player: custom properties inherit through the skin's shadow DOM. */
-video-player {
+   the player: custom properties inherit through the skin's shadow DOM. */
+video-player,
+cms-video-player {
+  display: contents;
   /* sliders, highlighted controls, primary actions — like .button background */
   --media-accent-color: var(--color-primary);
   /* text on the accent, like .button color. contrast-color() is unavailable on
@@ -17,4 +19,39 @@ video-player {
   /* scale controls from the document root font size like the rest of the app
      (default is a fixed 16px) */
   --media-scale-unit: 1rem;
+}
+
+/* Keep iOS Safari from opening its selection loupe or callout during gestures. */
+cms-video-player,
+cms-video-player * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* CustomMediaElement exposes its native video as part="video". */
+hlsjs-video::part(video) {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Long-press feedback is slotted into the skin's media container. */
+cms-long-press-rate {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  z-index: 2;
+  padding: 4px 16px;
+  transform: translateX(-50%);
+  color: var(--color-text-white);
+  font-weight: bold;
+  background: rgb(0 0 0 / 50%);
+  border-radius: 9999px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+cms-long-press-rate[data-active] {
+  opacity: 1;
 }

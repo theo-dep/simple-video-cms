@@ -4,15 +4,13 @@ import { createHlsSessionLoader } from 'videojs-player';
 import { api } from '../api.js';
 import { swApi } from '../store/wb.js';
 
-// Video.js 10 plays HLS through hls.js (MSE), except on Safari where the
-// native HLS stack is used: it drops the ?session= query, so the service
-// worker re-attaches the session there.
-// Feature detection: Safari is the only browser with native HLS support
-// (canPlayType returns non-empty for the HLS MIME type).
-function supportsNativeHls() {
-  const video = document.createElement('video');
-  return video.canPlayType('application/vnd.apple.mpegurl') !== '';
-}
+// Video.js 10 plays HLS through hls.js (MSE) whenever the browser supports it:
+// the adapter falls back to the native HLS stack by itself when MSE is
+// unavailable (iOS). Native HLS is never preferred: browsers whose native
+// stack exists (Chromium answers "maybe" to canPlayType(HLS)) fetch segments
+// with a Range header, which the server rejects with 403 (anti-download rule),
+// and native HLS drops the ?session= query on iOS, so the service worker
+// re-attaches the session there.
 
 function notifyVideoSession(videoId, session) {
   if (!session) return;
@@ -43,12 +41,14 @@ export default function Video({ videoId }) {
 
     // Player state shared with the hls.js session loader
     // (front/videojs/hls-session-loader.js): the loader reads the current session and
-    // the seeking flag on every segment request
+    // seeking flag, and reports deferred segment requests through onDeferredLoad
+    let seekReset = null;
     const state = {
       session: null,
       sessionApiAt: 0,
       isSeeking: false,
       pendingLoader: null,
+      onDeferredLoad,
     };
 
     const SessionLoader = createHlsSessionLoader(state);
@@ -81,7 +81,10 @@ export default function Video({ videoId }) {
       media.source = {
         src: api.videoPlaylistPath(videoId, state.session),
         type: 'application/vnd.apple.mpegurl',
-        preferPlayback: supportsNativeHls() ? 'native' : 'mse',
+        // Prefer MSE (hls.js): the adapter falls back to native HLS on its own
+        // when MSE is unavailable (iOS). Never prefer native: its media stack
+        // sends Range headers on segment requests, rejected with 403.
+        preferPlayback: 'mse',
         engine: { hlsJs: { fLoader: SessionLoader } },
       };
     })();
@@ -137,26 +140,52 @@ export default function Video({ videoId }) {
     }
     window.addEventListener('online', recoverVideoSession);
 
-    // Hold segment requests during a seek so the reset session api
-    // synchronises with it (the server bans jumps): the loader defers them,
-    // the reset fires when the seek settles, then the held request is released
+    // Hold each segment request only until its session reset completes. Waiting
+    // for the whole seek burst would starve a long-press rewind: repeated seeks
+    // keep postponing the 300 ms debounce, so an unbuffered target can never
+    // load. Resetting before every deferred request also keeps arbitrary seek
+    // bursts from being counted as jumps.
 
     let debounce = null;
 
-    async function onSeekEnd() {
-      if (state.session) {
-        await api.resetVideoSession(videoId, state.session).catch((err) => console.error(err));
-        state.sessionApiAt = Date.now();
-      }
+    async function resetSession() {
+      if (!state.session) return;
+      await api.resetVideoSession(videoId, state.session).catch((err) => console.error(err));
+      state.sessionApiAt = Date.now();
+    }
+
+    function releasePendingLoader() {
       state.isSeeking = false;
       state.pendingLoader?.release();
     }
 
+    function onDeferredLoad() {
+      // Loaders replaced while this reset is in flight are abandoned by hls.js;
+      // release only the latest one when the reset completes.
+      if (seekReset) return;
+      seekReset = resetSession().then(() => {
+        seekReset = null;
+        releasePendingLoader();
+      });
+    }
+
+    async function onSeekEnd() {
+      // Resynchronise once the seek burst settles too, after any reset that is
+      // already releasing a deferred segment load.
+      if (seekReset) await seekReset;
+      await resetSession();
+      releasePendingLoader();
+    }
+
     function onSeeking() {
-      // Native HLS (iPhone, Safari) has no loader to hold segment requests:
-      // fire the reset right away to stay ahead of the segment request at the
-      // seek target
-      if (isNativeHls() && state.session) {
+      // Native HLS (iPhone, iPad, Safari) has no loader to hold segment requests: the
+      // reset must stay ahead of the segment request at the seek target. Fire
+      // it on the first seek of a burst only — a reset sets last_segment = -1,
+      // so the next segment request is accepted without a jump check. During
+      // the burst of repeated long-press seeks, the debounced reset at the end
+      // is enough: consecutive segment fetches stay adjacent and never count as
+      // jumps.
+      if (isNativeHls() && !state.isSeeking && state.session) {
         api.resetVideoSession(videoId, state.session).catch((err) => console.error(err));
         state.sessionApiAt = Date.now();
       }
@@ -180,6 +209,8 @@ export default function Video({ videoId }) {
         api.clearVideoSession(videoId, state.session).catch((err) => console.error(err));
         swApi.setVideoSession(videoId, null).catch((err) => console.error(err));
       }
+      state.isSeeking = false;
+      state.onDeferredLoad = null;
       state.pendingLoader = null;
       playerRef.current = null;
       mediaRef.current = null;
@@ -190,10 +221,12 @@ export default function Video({ videoId }) {
   // the remote playback availability from the media and hide themselves when
   // it is unsupported, which is what this attribute makes them.
   return html`
-    <video-player ref=${playerRef} default-playback-rates="0.25 0.5 0.75 1 1.5 2">
-      <video-neutral-skin id="video-player">
+    <cms-video-player ref=${playerRef} default-playback-rates="0.25 0.5 0.75 1 1.5 2" orientation-lock-type="auto">
+      <cms-video-neutral-skin id="video-player">
         <hlsjs-video ref=${mediaRef} playsinline preload="metadata" disableremoteplayback></hlsjs-video>
-      </video-neutral-skin>
-    </video-player>
+        <cms-long-press-rate></cms-long-press-rate>
+        <cms-rotation-fullscreen enter-on-rotate exit-on-rotate></cms-rotation-fullscreen>
+      </cms-video-neutral-skin>
+    </cms-video-player>
   `;
 }

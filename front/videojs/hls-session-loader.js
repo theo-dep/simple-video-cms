@@ -3,7 +3,8 @@
 //   carry an expired one after a long pause)
 // - while a seek is in progress, segment loads are held so the reset session
 //   api call lands before the request at the seek target (the server bans
-//   jumps); the held load is released once the seek settles
+//   jumps); the owner releases the held load once that reset completes, without
+//   waiting for a continuous seek burst to settle
 //
 // The default hls.js loader class is injected by the caller
 // (front/videojs/videojs-player.js) so this module stays free of @videojs imports and
@@ -17,6 +18,7 @@
  * @property {number} sessionApiAt - Timestamp of last session API call
  * @property {boolean} isSeeking - Whether a seek is in progress
  * @property {SessionLoader|null} pendingLoader - Loader with a deferred segment request
+ * @property {Function|null} [onDeferredLoad] - Called after a segment load is deferred so the owner can reset the session and release it
  */
 
 /**
@@ -77,9 +79,11 @@ export function createSessionLoaderClass(state, DefaultLoader) {
           context.url = withSession(context.url, state.session);
         }
         if (state.isSeeking) {
-          // Hold the request until the seek settles and the session is reset
+          // Hold the request until the owner resets the session. The callback
+          // runs after pendingLoader is set so it can release the latest load.
           this.deferred = { context, config, callbacks };
           state.pendingLoader = this;
+          state.onDeferredLoad?.();
           return;
         }
       }
@@ -107,8 +111,7 @@ export function createSessionLoaderClass(state, DefaultLoader) {
       return this.inner.getResponseHeader(name);
     }
 
-    // Release the held segment load: called once the seek settled and the
-    // reset session api call completed
+    // Release the held segment load once the reset session api call completed
     release() {
       const deferred = this.deferred;
       if (!deferred) return;
