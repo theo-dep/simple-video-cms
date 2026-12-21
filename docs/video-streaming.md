@@ -65,7 +65,8 @@ data/thumbnails/<id>
 ## Playback in the front
 
 `Video.js` creates a video session (`/api/add-video-session`), then gives the player the playlist URL with that session.
-Video.js 10 plays HLS with hls.js (MSE), except on Safari where the native HLS stack is used. The hls.js fragment loader
+Video.js 10 plays HLS with hls.js (MSE) whenever the browser supports it; the adapter falls back to the native HLS stack
+when MSE is unavailable (iOS). The hls.js fragment loader
 (`front/videojs/hls-session-loader.js`) always puts the current session on segment URLs and holds them during seeks (see
 [video-session.md](video-session.md)); on native HLS (iOS drops the query string) the service worker re-attaches it
 from an in-memory map filled by `swApi.setVideoSession`.

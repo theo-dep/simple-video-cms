@@ -2,16 +2,15 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/preact
 import { h } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../utils/requestSubmit.js', () => ({
-  requestFormSubmit: vi.fn(),
-}));
-
 import { PasswordInput } from '../component/PasswordInput.js';
-import { requestFormSubmit } from '../utils/requestSubmit.js';
 
 describe('PasswordInput', () => {
+  let requestSubmitSpy;
+
   beforeEach(() => {
     vi.restoreAllMocks();
+    // The component calls form.requestSubmit() directly: spy on the prototype
+    requestSubmitSpy = vi.spyOn(HTMLFormElement.prototype, 'requestSubmit').mockImplementation(() => {});
   });
 
   afterEach(() => {
@@ -78,29 +77,29 @@ describe('PasswordInput', () => {
     );
   }, 10000);
 
-  it('calls requestFormSubmit when Enter is pressed inside a form', () => {
+  it('submits the form when Enter is pressed inside a form', () => {
     render(h('form', {}, h(PasswordInput, { name: 'password', placeholder: 'password' })));
     const input = screen.getByPlaceholderText('password');
 
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(requestFormSubmit).toHaveBeenCalledTimes(1);
-    expect(requestFormSubmit).toHaveBeenCalledWith(expect.any(HTMLFormElement));
+    expect(requestSubmitSpy).toHaveBeenCalledTimes(1);
+    expect(requestSubmitSpy.mock.contexts[0]).toBe(input.closest('form'));
   });
 
-  it('does not call requestFormSubmit when Enter is pressed outside a form', () => {
+  it('does not submit when Enter is pressed outside a form', () => {
     render(h(PasswordInput, { name: 'password', placeholder: 'password' }));
     const input = screen.getByPlaceholderText('password');
 
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(requestFormSubmit).not.toHaveBeenCalled();
+    expect(requestSubmitSpy).not.toHaveBeenCalled();
   });
 
-  it('does not call requestFormSubmit for non-Enter keys', () => {
+  it('does not submit for non-Enter keys', () => {
     render(h('form', {}, h(PasswordInput, { name: 'password', placeholder: 'password' })));
     const input = screen.getByPlaceholderText('password');
 
     fireEvent.keyDown(input, { key: 'a' });
-    expect(requestFormSubmit).not.toHaveBeenCalled();
+    expect(requestSubmitSpy).not.toHaveBeenCalled();
   });
 
   it('calls onKeydown prop when provided', () => {

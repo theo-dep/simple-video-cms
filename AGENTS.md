@@ -36,6 +36,7 @@ instead of repeating them (see the code style section of `common/AGENTS.md`: "Sa
 
 | Topic                                                         | Page                      |
 | ------------------------------------------------------------- | ------------------------- |
+| Browser minimum versions, build targets, API guards           | `docs/browser-support.md` |
 | Who can see/watch which video, roles, groups                  | `docs/permissions.md`     |
 | Sessions, cookies, passwords, login/logout/refresh            | `docs/auth.md`            |
 | Video upload, FFmpeg processing, HLS playlist and segments    | `docs/video-streaming.md` |

@@ -103,7 +103,6 @@ export class RotationFullscreenElement extends UIElement {
     if (orientation) orientation.addEventListener('change', this.#onOrientationChange, { signal });
     else window.addEventListener('orientationchange', this.#onOrientationChange, { signal });
     document.addEventListener('fullscreenchange', this.#onFullscreenChange, { signal });
-    document.addEventListener('webkitfullscreenchange', this.#onFullscreenChange, { signal });
   }
 
   disconnectedCallback() {

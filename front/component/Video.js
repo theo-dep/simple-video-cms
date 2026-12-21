@@ -113,7 +113,7 @@ export default function Video({ videoId }) {
 
       const session = await ensureVideoSession();
       if (!session) return;
-      // Safari may have killed the worker since page load: send the session
+      // The worker may have been killed since page load: send the session
       // again so it survives restarts
       notifyVideoSession(videoId, session);
       if (isSessionStarted) return;
@@ -178,7 +178,7 @@ export default function Video({ videoId }) {
     }
 
     function onSeeking() {
-      // Native HLS (iPhone, iPad, Safari) has no loader to hold segment requests: the
+      // Native HLS (iPhone, iPad) has no loader to hold segment requests: the
       // reset must stay ahead of the segment request at the seek target. Fire
       // it on the first seek of a burst only — a reset sets last_segment = -1,
       // so the next segment request is accepted without a jump check. During

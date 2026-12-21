@@ -2,7 +2,6 @@
    These are the public custom properties of packaged skins; everything else
    inside a skin is private and may change between releases. Set on
    the player: custom properties inherit through the skin's shadow DOM. */
-video-player,
 cms-video-player {
   display: contents;
   /* sliders, highlighted controls, primary actions — like .button background */

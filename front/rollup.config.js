@@ -189,9 +189,8 @@ export default [
         module: true,
       }),
       // Workbox plugin: must be last, after asset-emitting plugins
-      // sw.js is bundled by esbuild, not the pipeline above: keep it parseable
-      // on Safari 11.1 (oldest with SW support). esbuild's "safari*" targets
-      // wrongly reject destructuring, hence es2017.
+      // sw.js is bundled by esbuild, not the pipeline above: same target as
+      // the app bundle (ES2022, Safari 16.4+)
       injectManifest(
         {
           swSrc: 'front/sw.js',
@@ -201,7 +200,7 @@ export default [
           globIgnores: ['sw.js', 'assets/**'],
           dontCacheBustURLsMatching: /-[a-zA-Z0-9_-]{8,}\./,
         },
-        { esbuild: { target: 'es2017' } }
+        { esbuild: { target: 'es2022' } }
       ),
     ],
   },

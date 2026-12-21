@@ -20,7 +20,7 @@ export function StorageIndicator() {
     `;
   }
 
-  // percentageUsed is null when navigator.storage.estimate() is unavailable (iOS < 15)
+  // Null quota fields mean the estimate API is unavailable.
   const percentageUsed = info.percentageUsed == null ? null : Math.round(info.percentageUsed);
   const used = formatBytes(info.usage || 0);
   const available = formatBytes(info.available || 0);

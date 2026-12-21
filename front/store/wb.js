@@ -13,9 +13,9 @@ let reachableSW = null;
 let initPromise = null;
 let updateAccepted = false;
 
-// Old Safari (11.1, macOS 10.13) has broken service worker lifecycles:
-// `ready` may never settle and workbox events may not fire. Never rely on a
-// single signal: every wait races a timeout, and reachability is polled.
+// Service worker lifecycles can break: `ready` may never settle and workbox
+// events may not fire. Never rely on a single signal: every wait races a
+// timeout, and reachability is polled.
 const SW_TIMEOUT_MS = 30000;
 const REACHABLE_TIMEOUT_MS = 60000;
 
@@ -34,9 +34,8 @@ function setReachableSW(sw) {
   swReady.value = true;
 }
 
-// Poll navigator.serviceWorker.controller: on Safari 11.1 it is the only
-// signal that reliably works once the worker activates (which can take a
-// while: the precache runs during install).
+// Poll navigator.serviceWorker.controller: the most reliable signal once the
+// worker activates (which can take a while: the precache runs during install).
 function waitForReachableSW() {
   return new Promise((resolve) => {
     const started = Date.now();
@@ -121,8 +120,8 @@ async function doInitWorkbox() {
   }
   wb.value = workboxInstance;
 
-  // Fast paths when the worker is already active; `ready` may hang forever
-  // on Safari 11.1, so never await it directly - waitForReachableSW polls too.
+  // Fast paths when the worker is already active; `ready` may hang forever,
+  // so never await it directly - waitForReachableSW polls too.
   setReachableSW(navigator.serviceWorker.controller);
   navigator.serviceWorker.ready.then((registration) => setReachableSW(registration.active)).catch(() => {});
 }

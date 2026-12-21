@@ -4,20 +4,7 @@ import { precache, getCacheKeyForURL } from 'workbox-precaching';
 import { registerRoute } from 'workbox-routing';
 import { CacheOnly, StaleWhileRevalidate, CacheFirst, NetworkFirst, NetworkOnly } from 'workbox-strategies';
 import { formatBytes } from './utils/formatBytes.js';
-
-// Bundled by esbuild (syntax-only): polyfill the runtime APIs missing on
-// Safari 11/12 - Promise.allSettled is used by workbox (Safari 13+)
-if (!Promise.allSettled) {
-  Promise.allSettled = (promises) =>
-    Promise.all(
-      Array.from(promises, (promise) =>
-        Promise.resolve(promise).then(
-          (value) => ({ status: 'fulfilled', value }),
-          (reason) => ({ status: 'rejected', reason })
-        )
-      )
-    );
-}
+import { hasInsufficientStorage, readStorageInfo } from './utils/storageInfo.js';
 
 const VIDEO_PLAYLIST_PATTERN = /^\/api\/video\/(\d+)\/playlist$/;
 const VIDEO_SEGMENT_PATTERN = /^\/api\/video\/(\d+)\/\d+_\d+\.ts$/;
@@ -74,8 +61,9 @@ self.addEventListener('message', (event) => {
     return;
   }
 
-  // Safari 11.1 kills the worker as soon as the event dispatch ends:
-  // without waitUntil, async work started in a message handler never resumes
+  // Async work started in a message handler must be wrapped in waitUntil:
+  // otherwise the worker can be stopped as soon as the event dispatch ends
+  // and the work never resumes
   event.waitUntil(log('log', `Message received: ${event.data?.type} (${event.ports?.length ?? 0} ports)`));
   event.waitUntil(handleMessage(event));
 });
@@ -256,18 +244,7 @@ function setVideoSession(payload) {
 }
 
 async function getStorageInfo() {
-  // navigator.storage.estimate() does not exist before Safari 15 / iOS 15
-  const estimate = typeof navigator.storage?.estimate === 'function' ? await navigator.storage.estimate() : null;
-  const usage = await getCacheUsage();
-  if (!estimate) {
-    return { quota: null, usage, available: null, percentageUsed: null };
-  }
-  return {
-    quota: estimate.quota,
-    usage,
-    available: estimate.quota - usage,
-    percentageUsed: Math.round((usage / estimate.quota) * 100),
-  };
+  return readStorageInfo(navigator.storage, getCacheUsage);
 }
 
 // Add a video to the offline cache by downloading its playlist and all segments
@@ -333,9 +310,8 @@ async function addVideoToOfflineCache({ id, title }) {
       totalSize += segmentSize;
     }
 
-    // 7. Check available space (with 10% buffer). Skipped when the quota API
-    // is unavailable (iOS < 15): cache.put throws QuotaExceededError when full
-    if (storageInfo.available != null && storageInfo.available < totalSize * 1.1) {
+    // 7. Check available space (with 10% buffer): cache.put throws QuotaExceededError when full
+    if (hasInsufficientStorage(storageInfo, totalSize)) {
       throw new Error('Insufficient storage space');
     }
 

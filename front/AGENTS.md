@@ -32,6 +32,7 @@ This file inherits the root `AGENTS.md` rules (see Hierarchy there).
 
 ## Read before changing
 
+- Browser minimum versions, ES2022 build targets, API guards: `docs/browser-support.md`
 - `sw.js`, `store/cache.js`, `store/offline.js`, `store/wb.js`, downloads: `docs/offline.md`
 - Video player, playlist requests, session renewal: `docs/video-streaming.md` and `docs/video-session.md`
 - `store/auth.js`, login/reset pages, admin guards: `docs/auth.md` and `docs/permissions.md`

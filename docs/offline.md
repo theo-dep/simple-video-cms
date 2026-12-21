@@ -8,6 +8,7 @@ working without network and users can download videos for offline viewing.
 | File                                  | Role                                                                                                         |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `front/sw.js`                         | The service worker: routing strategies, offline video downloads, bookmark queue, cache cleanup.              |
+| `front/utils/storageInfo.js`          | Storage estimate fallback and quota-available check, with unit tests.                                        |
 | `front/store/wb.js`                   | Registers the worker (`workbox-window`), update prompt, `swReady`, `swApi` (one wrapper per message).        |
 | `front/store/cache.js`                | Signals `cache.videos` (downloads), `cache.autoVideos` (auto-cached), `cache.storageInfo`.                   |
 | `front/store/offline.js`              | `apiOffline` signal, set by `api.js` (`api-offline` event) and `OfflineWatcher`.                             |
@@ -47,9 +48,10 @@ The worker's invariant: **the session lives only in transit, never in a cache**.
 - iOS native HLS drops the `?session=` query: the worker re-attaches the session the page sent with `setVideoSession` (`withVideoSession`).
 
 **Download for offline** (`addVideoToOfflineCache`): create and start a dedicated video session, fetch the playlist, `HEAD` every
-segment to estimate the size, refuse if `available < size × 1.1` (skipped when `navigator.storage.estimate` is missing, iOS < 15),
-cache playlist + segments under sessionless keys, then write `meta-<id>` (id, title, playlist and segment URLs) in
-`offline-videos-meta-v1`. On failure the entries already written are deleted; the session is always cleared (`finally`).
+segment to estimate the size, refuse when the known available quota is below `size × 1.1`, then cache playlist + segments
+under sessionless keys and write `meta-<id>` (id, title, playlist and segment URLs) in `offline-videos-meta-v1`. If the
+estimate API is unavailable, quota fields are null and this precheck is skipped; `cache.put` remains the final guard against
+`QuotaExceededError`. On failure the entries already written are deleted; the session is always cleared (`finally`).
 
 **Two kinds of cached videos**: downloads (explicit, with metadata, survive "Clear cache") and auto-cached videos (filled while
 watching, no metadata, listed by parsing `videos-v1`). "Clear cache" and "Clear downloads" delete one kind each.
@@ -59,7 +61,8 @@ watching, no metadata, listed by parsing `videos-v1`). "Clear cache" and "Clear 
 - **Dev**: `just build-dev-sw` (`front/rollup-sw-dev.config.js`) builds `build/sw.js` with an empty precache manifest; the debug
   server serves it at `/sw.js` and sends `no-store` headers on everything.
 - **Prod**: `front/rollup.config.js` runs `injectManifest` last, precaching `dist/**/*.{js,css,svg,png,woff,woff2}` except `sw.js`
-  and `assets/**`. `sw.js` is bundled by esbuild with target `es2017` so it still parses on Safari 11.1.
+  and `assets/**`. `sw.js` is bundled by esbuild with target `es2022`, like the app bundle (Safari 16.4+, see
+  [browser-support.md](browser-support.md)).
 - The server sends `/sw.js` and `index.html` with `Cache-Control: no-cache`, and hashed files (`name-<hash>.ext`) as
   `immutable` for one year.
 
@@ -74,11 +77,12 @@ and purges offline-video entries referenced by no metadata.
 - Changing a cached format: bump the matching version constant (`VIDEOS_VERSION`, `API_VERSION`, `OFFLINE_CACHE_VERSION`) and keep
   `EXPECTED_CACHES` in sync, otherwise the new cache is deleted on activation.
 - Never put the video session in a cache key or cached content.
-- Old Safari (11.1) support is deliberate: `event.waitUntil` around async message work, timeouts on every worker wait in `wb.js`,
-  `Promise.allSettled` polyfill. Keep them.
+- Async message work in the worker stays wrapped in `event.waitUntil`, and every worker wait in `wb.js` races a timeout:
+  the worker can be stopped at any moment and `ready` may never settle.
 - `App` must render even without a worker (`swReady` set on failure / unsupported browsers).
 - Adding a worker message: handle it in `handleMessage` (`sw.js`) **and** add its wrapper to `swApi`.
-- `sw.js` has no unit tests; front tests mock `swApi`: `front/tests/downloads.test.js`, `clearCache.test.js`,
+- Worker routing in `sw.js` has no unit tests; the storage estimate/quota helper is covered by
+  `front/tests/storageInfo.test.js`. Other front tests mock `swApi`: `front/tests/downloads.test.js`, `clearCache.test.js`,
   `storageIndicator.test.js`. Test worker changes manually in a release build (see README note on the service worker).
 
 ## Known issues and decisions
