@@ -96,6 +96,8 @@ After the review, offer to post the verdict on the MR (`glab mr note create <MR_
 
 ## Output format
 
+Issue numbering (`#` column) is a **single continuous sequence across all issue tables**: Critical Issues start at 1, then Project Convention Violations continue from the next number, then Suggestions continue again. Every issue raised in the review has a unique number, so it can be referenced unambiguously (e.g. "issue 7") regardless of which section it appears in. Skip empty sections without consuming numbers.
+
 ```markdown
 ## Code Review: [PR title or file]
 
@@ -107,16 +109,21 @@ After the review, offer to post the verdict on the MR (`glab mr note create <MR_
 
 | #   | File | Line | Issue | Severity |
 | --- | ---- | ---- | ----- | -------- |
+| 1   | ...  | ...  | ...   | ...      |
+| 2   | ...  | ...  | ...   | ...      |
 
 ### Project Convention Violations
 
 | #   | File | Line | Rule | Fix |
 | --- | ---- | ---- | ---- | --- |
+| 3   | ...  | ...  | ...  | ... |
 
 ### Suggestions
 
 | #   | File | Line | Suggestion | Category |
 | --- | ---- | ---- | ---------- | -------- |
+| 4   | ...  | ...  | ...        | ...      |
+| 5   | ...  | ...  | ...        | ...      |
 
 ### What Looks Good
 
