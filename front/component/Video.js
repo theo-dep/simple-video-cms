@@ -38,6 +38,8 @@ export default function Video({ videoId }) {
     player.addEventListener('contextmenu', blockContextMenu, { capture: true });
 
     let disposed = false;
+    let sessionCreation = null;
+    let isSessionStarted = false;
 
     // Player state shared with the hls.js session loader
     // (front/videojs/hls-session-loader.js): the loader reads the current session and
@@ -57,14 +59,37 @@ export default function Video({ videoId }) {
       return media.engineName === 'browser';
     }
 
-    async function ensureVideoSession() {
-      if (!state.session) {
+    function createVideoSession() {
+      if (disposed) return Promise.resolve(null);
+      if (sessionCreation) return sessionCreation;
+
+      sessionCreation = (async () => {
         const response = await api.addVideoSession(videoId).catch((err) => console.error(err));
-        state.session = response?.json?.session ?? null;
+        const session = response?.json?.session ?? null;
+        if (!session) return null;
+
+        // The component may have been unmounted while the request was pending.
+        // Do not publish a session that the cleanup could not see.
+        if (disposed) {
+          await api.clearVideoSession(videoId, session).catch((err) => console.error(err));
+          return null;
+        }
+
+        state.session = session;
         state.sessionApiAt = Date.now();
-        notifyVideoSession(videoId, state.session);
-      }
-      return state.session;
+        isSessionStarted = false;
+        notifyVideoSession(videoId, session);
+        return session;
+      })().finally(() => {
+        sessionCreation = null;
+      });
+
+      return sessionCreation;
+    }
+
+    function ensureVideoSession() {
+      if (disposed) return Promise.resolve(null);
+      return state.session ? Promise.resolve(state.session) : createVideoSession();
     }
 
     // iOS native HLS drops the ?session= query: the worker re-attaches the
@@ -75,9 +100,11 @@ export default function Video({ videoId }) {
       if (disposed) return;
 
       // The server requires a session before any segment request, but a hanging request offline must not block playback.
-      await Promise.race([ensureVideoSession(), new Promise((resolve) => setTimeout(() => resolve(null), 3000))]);
+      const initialSession = ensureVideoSession();
+      const session = await Promise.race([initialSession, new Promise((resolve) => setTimeout(() => resolve(null), 3000))]);
       if (disposed) return;
 
+      const sessionlessSource = api.videoPlaylistPath(videoId, null);
       media.source = {
         src: api.videoPlaylistPath(videoId, state.session),
         type: 'application/vnd.apple.mpegurl',
@@ -87,6 +114,19 @@ export default function Video({ videoId }) {
         preferPlayback: 'mse',
         engine: { hlsJs: { fLoader: SessionLoader } },
       };
+
+      if (!session) {
+        initialSession
+          .then((lateSession) => {
+            if (disposed || !lateSession || state.session !== lateSession) return;
+            // The timeout won the race. Updating only src keeps the source type
+            // and engine options, and lets Video.js reuse the current engine.
+            if (media.source?.src === sessionlessSource) {
+              media.src = api.videoPlaylistPath(videoId, lateSession);
+            }
+          })
+          .catch((err) => console.error(err));
+      }
     })();
 
     // After a pause longer than the server session duration, the session is
@@ -95,31 +135,24 @@ export default function Video({ videoId }) {
     const SESSION_RENEW_AFTER_MS = 50000;
 
     async function renewExpiredSession() {
-      if (!state.session || Date.now() - state.sessionApiAt < SESSION_RENEW_AFTER_MS) return;
-
-      const response = await api.addVideoSession(videoId).catch((err) => console.error(err));
-      const session = response?.json?.session ?? null;
-      if (!session) return;
-
-      state.session = session;
-      notifyVideoSession(videoId, session);
-      await api.startVideoSession(videoId, session).catch((err) => console.error(err));
-      state.sessionApiAt = Date.now();
+      if (disposed || !state.session || Date.now() - state.sessionApiAt < SESSION_RENEW_AFTER_MS) return;
+      await createVideoSession();
     }
 
-    let isSessionStarted = false;
     async function ensureSessionStarted() {
       await renewExpiredSession();
 
       const session = await ensureVideoSession();
-      if (!session) return;
+      if (disposed || !session) return;
       // The worker may have been killed since page load: send the session
       // again so it survives restarts
       notifyVideoSession(videoId, session);
       if (isSessionStarted) return;
       isSessionStarted = true;
       await api.startVideoSession(videoId, session).catch((err) => console.error(err));
-      state.sessionApiAt = Date.now();
+      if (!disposed && state.session === session) {
+        state.sessionApiAt = Date.now();
+      }
     }
 
     media.addEventListener('play', ensureSessionStarted);
@@ -127,15 +160,14 @@ export default function Video({ videoId }) {
     // Playback started offline has no session: create it when the connection
     // is back, the loader above attaches it to the segment requests
     async function recoverVideoSession() {
-      if (!state.session) {
-        await ensureSessionStarted();
-        if (!state.session) return;
+      if (disposed || state.session) return;
+      await ensureSessionStarted();
+      if (disposed || !state.session) return;
 
-        // Native HLS playback (e.g. iPhone) has no loader hook: the playlist must
-        // be loaded again for its segment uris to carry the session
-        if (isNativeHls()) {
-          media.src = api.videoPlaylistPath(videoId, state.session);
-        }
+      // Native HLS playback (e.g. iPhone) has no loader hook: the playlist must
+      // be loaded again for its segment uris to carry the session
+      if (isNativeHls()) {
+        media.src = api.videoPlaylistPath(videoId, state.session);
       }
     }
     window.addEventListener('online', recoverVideoSession);
@@ -149,9 +181,12 @@ export default function Video({ videoId }) {
     let debounce = null;
 
     async function resetSession() {
-      if (!state.session) return;
-      await api.resetVideoSession(videoId, state.session).catch((err) => console.error(err));
-      state.sessionApiAt = Date.now();
+      if (disposed || !state.session) return;
+      const session = state.session;
+      await api.resetVideoSession(videoId, session).catch((err) => console.error(err));
+      if (!disposed && state.session === session) {
+        state.sessionApiAt = Date.now();
+      }
     }
 
     function releasePendingLoader() {
@@ -162,7 +197,7 @@ export default function Video({ videoId }) {
     function onDeferredLoad() {
       // Loaders replaced while this reset is in flight are abandoned by hls.js;
       // release only the latest one when the reset completes.
-      if (seekReset) return;
+      if (disposed || seekReset) return;
       seekReset = resetSession().then(() => {
         seekReset = null;
         releasePendingLoader();
@@ -205,10 +240,13 @@ export default function Video({ videoId }) {
       media.removeEventListener('seeking', onSeeking);
       clearTimeout(debounce);
 
-      if (state.session) {
-        api.clearVideoSession(videoId, state.session).catch((err) => console.error(err));
-        swApi.setVideoSession(videoId, null).catch((err) => console.error(err));
+      const session = state.session;
+      state.session = null;
+      isSessionStarted = false;
+      if (session) {
+        api.clearVideoSession(videoId, session).catch((err) => console.error(err));
       }
+      swApi.setVideoSession(videoId, null).catch((err) => console.error(err));
       state.isSeeking = false;
       state.onDeferredLoad = null;
       state.pendingLoader = null;

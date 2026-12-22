@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/preact';
+import { act, render, waitFor } from '@testing-library/preact';
 import { h } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -585,5 +585,73 @@ describe('Video component', () => {
       expect(media.src).toBe('/api/video/1/playlist?session=sess-new');
     });
     expect(startVideoSessionMock).toHaveBeenCalledWith('1', 'sess-new');
+  });
+
+  it('updates the playlist when the initial session arrives after the 3s timeout', async () => {
+    vi.useFakeTimers();
+    let resolveAdd;
+    const pendingAdd = new Promise((resolve) => {
+      resolveAdd = resolve;
+    });
+    addVideoSessionMock.mockReturnValue(pendingAdd);
+
+    const { container } = render(h(Video, { videoId: '1' }));
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(3000);
+
+    const media = getMedia(container);
+    expect(media.source.src).toBe('/api/video/1/playlist');
+
+    resolveAdd({ json: { session: 'sess-late' } });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(media.src).toBe('/api/video/1/playlist?session=sess-late');
+  });
+
+  it('deduplicates session creation across mount, play, and online recovery', async () => {
+    vi.useFakeTimers();
+    let resolveAdd;
+    const pendingAdd = new Promise((resolve) => {
+      resolveAdd = resolve;
+    });
+    addVideoSessionMock.mockReturnValue(pendingAdd);
+
+    const { container } = render(h(Video, { videoId: '1' }));
+    await vi.advanceTimersByTimeAsync(0);
+
+    const media = getMedia(container);
+    media.dispatchEvent(new Event('play'));
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+
+    resolveAdd({ json: { session: 'sess-shared' } });
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(addVideoSessionMock).toHaveBeenCalledTimes(1);
+    expect(startVideoSessionMock).toHaveBeenCalledTimes(1);
+    expect(startVideoSessionMock).toHaveBeenCalledWith('1', 'sess-shared');
+  });
+
+  it('clears a session that arrives after unmount without publishing it', async () => {
+    vi.useFakeTimers();
+    let resolveAdd;
+    const pendingAdd = new Promise((resolve) => {
+      resolveAdd = resolve;
+    });
+    addVideoSessionMock.mockReturnValue(pendingAdd);
+
+    const { unmount } = render(h(Video, { videoId: '1' }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(addVideoSessionMock).toHaveBeenCalledTimes(1);
+
+    act(() => unmount());
+    expect(setVideoSessionMock).toHaveBeenCalledWith('1', null);
+
+    resolveAdd({ json: { session: 'sess-late' } });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(clearVideoSessionMock).toHaveBeenCalledWith('1', 'sess-late');
+    expect(setVideoSessionMock).not.toHaveBeenCalledWith('1', 'sess-late');
+    expect(setVideoSessionMock).toHaveBeenCalledWith('1', null);
   });
 });

@@ -111,12 +111,17 @@ export function createSessionLoaderClass(state, DefaultLoader) {
       return this.inner.getResponseHeader(name);
     }
 
-    // Release the held segment load once the reset session api call completed
+    // Release the held segment load once the reset session api call completed.
+    // The session may have been renewed while the load was held: never release
+    // it with the token captured when the load was deferred.
     release() {
       const deferred = this.deferred;
       if (!deferred) return;
       this.deferred = null;
       if (state.pendingLoader === this) state.pendingLoader = null;
+      if (state.session && isSegmentUrl(deferred.context.url)) {
+        deferred.context.url = withSession(deferred.context.url, state.session);
+      }
       this.inner.load(deferred.context, deferred.config, deferred.callbacks);
     }
 
