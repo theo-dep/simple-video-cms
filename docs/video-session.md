@@ -11,7 +11,11 @@ It is **not** the login session (`back/session.*`, cookie): both are checked on 
   injectable clock for the tests.
 - `back/modules/video_user.cpp`: routes `add/start/reset/clear-video-session` and `video_segment`; one `VideoSession` instance is
   created in `server::start()` and shared by all requests; the handlers take the concrete `VideoSession`.
-- `front/component/Video.js`: player side of the protocol. `front/sw.js`: session re-attachment and offline download.
+- `front/component/Video.js`: player side of the protocol. `front/videojs/hls-session-loader.js`: the hls.js fragment loader
+  that carries the session on segment requests and holds them during seeks. `front/videojs/videojs-player.js`: the Video.js 10
+  player entry (registers the elements, exposes the loader factory; served raw in dev through the importmap in
+  `front/index.html`, bundled by rollup in prod — `scripts/gen-importmap.mjs` keeps the importmap in sync with
+  the player module graph). `front/sw.js`: session re-attachment and offline download.
 - Tests: `back/tests/test_videosession.cpp` (rules, with an injected clock), `back/tests/test_video_user.cpp`
   (routes, against the real `VideoSession`).
 
@@ -70,15 +74,52 @@ banned and logged instead of silently disappearing.
 
 ## Front protocol (`front/component/Video.js`)
 
+The player is Video.js 10 (`<cms-video-player>` + Neutral skin + `<hlsjs-video>`, registered by the `front/videojs/videojs-player.js`
+entry). HLS plays through hls.js (MSE) whenever the browser supports it (`preferPlayback: 'mse'`): the adapter falls back to the
+native HLS stack by itself when MSE is unavailable (iOS). Native HLS is never preferred: browsers whose native stack exists
+(Chromium answers "maybe" to `canPlayType(HLS)`) fetch segments with a `Range` header, which the server rejects with 403, and
+native HLS drops the `?session=` query on iOS.
+
 - On mount: create a session (max 3 s wait so offline playback is not blocked), pass it in the playlist URL, send it to
-  the service worker (`swApi.setVideoSession`) for iOS native HLS which drops query strings.
-- On `play`: `start` once. After a pause of more than 50 s since the last session api call, a **new** session is created
-  and started (the old one has expired server side); the VHS xhr hook puts the current session on every segment URL.
-- On `seeking`: segment requests are held until the seek settles (300 ms debounce), then `reset`, then the held request
-  is released. On native HLS the reset is fired immediately.
-- When back online without a session: create and start one. On unmount: `clear` and forget it in the service worker.
+  the service worker (`swApi.setVideoSession`) for iOS native HLS which drops query strings. If creation finishes after
+  the timeout, update only the playlist `src` with the late session, preserving the source type and engine options.
+- On `play`: `start` once per session. Mount, `play` and online recovery share the same pending creation, so concurrent
+  callers cannot create duplicate sessions. After a pause of more than 50 s since the last session api call, a **new**
+  session is created and started (the old one has expired server side); the hls.js fragment loader
+  (`front/videojs/hls-session-loader.js`) puts the current session on every segment URL.
+- On `seeking`: the loader holds each segment request only until its session `reset` completes, then releases the latest
+  held request; a final `reset` still fires when the seek burst settles (300 ms debounce). Released requests therefore
+  always follow a reset, even during arbitrary seek bursts, and an unbuffered long-press rewind can load frames without
+  waiting for the hold to end. The loader re-applies the current session when releasing a held request, so a renewal
+  while it was deferred cannot release it with a stale token. On native HLS (no loader hook) the reset fires immediately
+  on the first seek of a burst — a reset sets `last_segment = -1`, so the next segment request is accepted without a jump
+  check — and then only when the burst settles: a native long-press rewind costs two resets per hold instead of one per tick.
+- When back online without a session: create and start one; on native HLS the playlist is loaded again so its segment
+  uris carry the session. On unmount: `clear` the current session and forget it in the service worker. A creation that
+  completes after unmount is cleared server-side and is never published to the service worker.
 - Offline download (`front/sw.js`): creates and starts its own session, downloads the playlist and every segment in
   order, then clears the session.
+
+## Native HLS user-only ban reproduction scenario
+
+The native reset ordering has **not** been reproduced as a ban on a physical iPhone. This scenario uses only touch
+gestures on the physical device. No console, synthetic events or programmatic `currentTime` writes are part of the test.
+
+1. Use a physical iPhone on the native-HLS configuration and a video at least five minutes long. Open the video through
+   the public tunnel, press play and let it advance for at least 30 seconds. Confirm `started=true` in the back log so
+   that a later ban cannot be confused with the prefetch-before-play rule. A desktop browser or an MSE test double is not
+   evidence for this scenario.
+2. Show the player controls with a tap if they are hidden. Touch and hold the timeline thumb.
+3. **Without lifting the finger**, drag continuously between distant positions, for example 80% → 10% → 90% → 5% → 80%
+   of the duration. Change direction at least four times over several seconds and do not pause for 300 ms or more between
+   movements. The Neutral time slider throttles drag value changes to 100 ms by default, shorter than the 300 ms reset
+   debounce, so a continuous drag keeps `state.isSeeking` true and postpones the final reset.
+4. Release the finger and inspect the back log. A positive reproduction requires at least three non-adjacent segment
+   requests without an intervening successful reset, followed by `banned=true` and subsequent 401 responses. Capture
+   reset and segment timestamps; HTTP 200 responses alone do not establish their order.
+5. If requests are coalesced, aborted before reaching the server, or a reset interleaves, record a negative attempt and
+   repeat with a fresh session. If repeated continuous scrubbing never produces a ban, the issue is not demonstrated as
+   a realistic user bug and no service-worker or protocol redesign is justified by this scenario.
 
 ## Concurrency
 
@@ -87,6 +128,10 @@ the lock separately, which is fine because each step re-looks up the session.
 
 ## Pitfalls when changing this
 
+- Never set `preferPlayback: 'native'` on the player source: browsers with a native HLS stack (Chromium included) fetch
+  segments with a `Range` header, which `video_segment` rejects with 403. MSE (hls.js) is the only engine that follows the
+  session protocol; the adapter falls back to native HLS alone when MSE is unavailable (iOS), where the service worker
+  re-attaches the session.
 - The 60 s server expiry (`VideoSession::duration`) and the 50 s front renewal (`SESSION_RENEW_AFTER_MS`) go together:
   the front must renew before the server expires.
 - The thresholds (`not_started_segment_number`, `max_segment_number`, `min_segment_number`, `max_sink_number`) are tied
@@ -103,6 +148,9 @@ the lock separately, which is fine because each step re-looks up the session.
 Status: **Planned** (a GitLab issue exists), **Later** (accepted improvement, no issue yet),
 **Accepted** (known and intended for now), **Open** (not decided yet).
 
+- **Open** — Native HLS reset/segment ordering has not been reproduced as a ban on a physical iPhone. The immediate reset
+  is not awaited and the page cannot hold native requests. Use the user-only timeline-scrub scenario above before
+  considering a service-worker or protocol change. Console-driven seeks are not accepted as evidence of a user bug.
 - **Later** — Exclude `HEAD` requests from the video session checks. cpp-httplib dispatches `HEAD` requests to the
   `GET` handlers (verified in `httplib.h`): the offline download sends a `HEAD` for every segment (size estimate) before
   the `GET`s, so these `HEAD`s go through `validate_segment_access` and the `GET` restarting at segment 0 counts as one

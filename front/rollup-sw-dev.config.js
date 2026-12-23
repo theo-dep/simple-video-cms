@@ -18,7 +18,7 @@ export default [
           swDest: 'build/sw.js',
           globDirectory: 'mandatory/did/not/exists',
         },
-        { esbuild: { minify: false, target: 'es2017' } }
+        { esbuild: { minify: false, target: 'es2022' } }
       ),
     ],
   },

@@ -1,8 +1,5 @@
 {
   "type": "module",
-  "scripts": {
-    "postinstall": "npx rollup -c front/rollup-dev.config.js"
-  },
   "devDependencies": {
     "@babel/preset-env": "^7.29.7",
     "@eslint/css": "^2.0.0",
@@ -36,14 +33,13 @@
   },
   "dependencies": {
     "@preact/signals": "^2.12.0",
+    "@videojs/hlsjs-video": "^10.10.0",
+    "@videojs/html": "^10.10.0",
     "bootstrap-icons": "^1.13.2",
     "fuse.js": "^7.5.0",
     "htm": "^3.1.1",
     "preact": "^11.3.0",
     "preact-iso": "^2.12.2",
-    "video.js": "^8.24.1",
-    "videojs-mobile-ui": "^1.2.7",
-    "videojs-yt-style": "^0.1.8",
     "workbox-window": "^7.4.1"
   },
   "overrides": {

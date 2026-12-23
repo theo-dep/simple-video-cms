@@ -23,7 +23,7 @@
   align-self: flex-start;
 }
 
-video {
+cms-video-neutral-skin {
   width: 100%;
   aspect-ratio: 16 / 9;
 }

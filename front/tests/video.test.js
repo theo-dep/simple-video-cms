@@ -1,6 +1,6 @@
 import { act, render, waitFor } from '@testing-library/preact';
 import { h } from 'preact';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // --- Mocks for api.js ---
 const addVideoSessionMock = vi.fn();
@@ -28,52 +28,33 @@ vi.mock('../store/wb.js', () => ({
   swReady: { value: true },
 }));
 
-// --- Mock for video.js ---
-const videojsState = vi.hoisted(() => ({
-  players: [],
-  getPlayerResult: undefined,
-  isSafari: false,
+// --- Mock for the Video.js 10 player bundle (built by rollup, see front/rollup*.config.js) ---
+const playerMocks = vi.hoisted(() => ({
+  createHlsSessionLoader: vi.fn(() => class MockSessionLoader {}),
 }));
 
-function createMockPlayer() {
-  const handlers = {};
-  const techObj = {
-    vhs: {
-      xhr: vi.fn(),
-    },
-  };
-  const player = {
-    on: vi.fn((event, handler) => {
-      handlers[event] = handler;
-    }),
-    src: vi.fn(),
-    dispose: vi.fn(),
-    ytStyle: vi.fn(),
-    tech: vi.fn(() => techObj),
-    _handlers: handlers,
-    _tech: techObj,
-  };
-  return player;
+vi.mock('videojs-player', () => ({
+  createHlsSessionLoader: (...args) => playerMocks.createHlsSessionLoader(...args),
+}));
+
+// The bundle registers the custom elements: stub them for jsdom
+for (const name of ['cms-video-player', 'cms-video-neutral-skin', 'hlsjs-video', 'cms-long-press-rate', 'cms-rotation-fullscreen']) {
+  if (!customElements.get(name)) {
+    customElements.define(name, class extends HTMLElement {});
+  }
 }
 
-vi.mock('video.js', () => {
-  const videojsFn = vi.fn((_el, _options) => {
-    const player = createMockPlayer();
-    videojsState.players.push(player);
-    return player;
-  });
-  videojsFn.getPlayer = vi.fn(() => videojsState.getPlayerResult);
-  Object.defineProperty(videojsFn, 'browser', {
-    get: () => ({ IS_SAFARI: videojsState.isSafari }),
-  });
-  return { default: videojsFn };
-});
-
-// Mock side-effect imports
-vi.mock('videojs-yt-style', () => ({}));
-vi.mock('videojs-mobile-ui', () => ({}));
-
 import Video from '../component/Video.js';
+
+const originalCanPlayType = HTMLMediaElement.prototype.canPlayType;
+
+function setNativeHlsSupported(supported) {
+  HTMLMediaElement.prototype.canPlayType = vi.fn((type) => (supported && type === 'application/vnd.apple.mpegurl' ? 'maybe' : ''));
+}
+
+function getMedia(container) {
+  return container.querySelector('hlsjs-video');
+}
 
 describe('Video component', () => {
   beforeEach(() => {
@@ -82,115 +63,132 @@ describe('Video component', () => {
     resetVideoSessionMock.mockReset();
     clearVideoSessionMock.mockReset();
     setVideoSessionMock.mockReset();
+    playerMocks.createHlsSessionLoader.mockClear();
     // Default: all mocks return resolved promises
     addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-default' } });
     startVideoSessionMock.mockResolvedValue({ status: 200 });
     resetVideoSessionMock.mockResolvedValue({ status: 200 });
     clearVideoSessionMock.mockResolvedValue({ status: 200 });
     setVideoSessionMock.mockResolvedValue({});
-    videojsState.players.length = 0;
-    videojsState.getPlayerResult = undefined;
-    videojsState.isSafari = false;
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
-  it('renders a video element with correct attributes', () => {
+  afterEach(() => {
+    HTMLMediaElement.prototype.canPlayType = originalCanPlayType;
+    vi.useRealTimers();
+  });
+
+  it('renders the Video.js 10 player markup', () => {
     const { container } = render(h(Video, { videoId: '1' }));
 
-    const videoEl = container.querySelector('video');
-    expect(videoEl).toBeInTheDocument();
-    expect(videoEl).toHaveAttribute('id', 'video-player');
-    expect(videoEl).toHaveClass('video-js');
-    expect(videoEl).toHaveAttribute('controls');
-    expect(videoEl).toHaveAttribute('playsinline');
+    const player = container.querySelector('cms-video-player');
+    expect(player).toBeInTheDocument();
+    expect(player).toHaveAttribute('default-playback-rates', '0.25 0.5 0.75 1 1.5 2');
+    expect(player).toHaveAttribute('orientation-lock-type', 'auto');
+
+    const skin = container.querySelector('cms-video-neutral-skin');
+    expect(skin).toBeInTheDocument();
+    // the skin is the visible player surface: display:contents elements like
+    // cms-video-player and hlsjs-video have no box of their own
+    expect(skin).toHaveAttribute('id', 'video-player');
+
+    expect(container.querySelector('cms-long-press-rate')).toBeInTheDocument();
+    const rotation = container.querySelector('cms-rotation-fullscreen');
+    expect(rotation).toBeInTheDocument();
+    expect(rotation).toHaveAttribute('enter-on-rotate');
+    expect(rotation).toHaveAttribute('exit-on-rotate');
+
+    const media = getMedia(container);
+    expect(media).toBeInTheDocument();
+    expect(media).toHaveAttribute('playsinline');
+    expect(media).toHaveAttribute('preload', 'metadata');
+    // the skin provides the controls
+    expect(media).not.toHaveAttribute('controls');
   });
 
-  it('initializes videojs player on mount', async () => {
-    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
+  it('disables remote playback on the media, which hides the skin cast and AirPlay buttons', () => {
+    const { container } = render(h(Video, { videoId: '1' }));
 
-    render(h(Video, { videoId: '1' }));
-
-    await waitFor(() => {
-      expect(videojsState.players.length).toBe(1);
-    });
-
-    const player = videojsState.players[0];
-    expect(player.ytStyle).toHaveBeenCalled();
+    expect(getMedia(container)).toHaveAttribute('disableremoteplayback');
   });
 
-  it('creates a session and sets the video source', async () => {
+  it('blocks the contextmenu event on the whole player in the capture phase', () => {
+    const { container } = render(h(Video, { videoId: '1' }));
+
+    const media = getMedia(container);
+    let reachedDocument = false;
+    const onDocumentContextMenu = () => {
+      reachedDocument = true;
+    };
+    document.addEventListener('contextmenu', onDocumentContextMenu);
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    media.dispatchEvent(event);
+    document.removeEventListener('contextmenu', onDocumentContextMenu);
+
+    expect(event.defaultPrevented).toBe(true);
+    // stopped at the player element: neither the browser menu nor the skin
+    // context menu (shadow DOM) ever sees the event
+    expect(reachedDocument).toBe(false);
+  });
+
+  it('creates a session and sets the hls source', async () => {
     addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-abc' } });
 
-    render(h(Video, { videoId: '42' }));
+    const { container } = render(h(Video, { videoId: '42' }));
 
     await waitFor(() => {
       expect(addVideoSessionMock).toHaveBeenCalledWith('42');
     });
 
     await waitFor(() => {
-      const player = videojsState.players[0];
-      expect(player.src).toHaveBeenCalledWith({
+      const media = getMedia(container);
+      expect(media.source).toMatchObject({
         src: '/api/video/42/playlist?session=sess-abc',
-        type: 'application/x-mpegURL',
+        type: 'application/vnd.apple.mpegurl',
+        preferPlayback: 'mse',
       });
+    });
+
+    const media = getMedia(container);
+    // the hls.js fragment loader class built for this player state
+    expect(media.source.engine.hlsJs.fLoader).toBe(playerMocks.createHlsSessionLoader.mock.results[0].value);
+    // the loader state is shared: it sees the current session
+    expect(playerMocks.createHlsSessionLoader.mock.calls[0][0].session).toBe('sess-abc');
+  });
+
+  it('prefers MSE even when canPlayType claims HLS support (Chromium answers "maybe")', async () => {
+    // Chromium's canPlayType answers "maybe" for the HLS MIME type: its native
+    // HLS stack fetches segments with a Range header, which the server rejects
+    // with 403 (anti-download rule). MSE (hls.js) must stay the preferred
+    // engine; the adapter falls back to native HLS by itself when MSE is
+    // unavailable (iOS).
+    setNativeHlsSupported(true);
+
+    const { container } = render(h(Video, { videoId: '1' }));
+
+    await waitFor(() => {
+      expect(getMedia(container).source?.preferPlayback).toBe('mse');
     });
   });
 
   it('sets source without session when session creation fails', async () => {
     addVideoSessionMock.mockRejectedValue(new Error('Network error'));
 
-    render(h(Video, { videoId: '1' }));
+    const { container } = render(h(Video, { videoId: '1' }));
 
     await waitFor(() => {
-      const player = videojsState.players[0];
-      expect(player.src).toHaveBeenCalledWith({
-        src: '/api/video/1/playlist',
-        type: 'application/x-mpegURL',
-      });
+      expect(getMedia(container).source?.src).toBe('/api/video/1/playlist');
     });
   });
 
   it('sets source without session when session is null', async () => {
     addVideoSessionMock.mockResolvedValue({ json: null });
 
-    render(h(Video, { videoId: '1' }));
+    const { container } = render(h(Video, { videoId: '1' }));
 
     await waitFor(() => {
-      const player = videojsState.players[0];
-      expect(player.src).toHaveBeenCalledWith({
-        src: '/api/video/1/playlist',
-        type: 'application/x-mpegURL',
-      });
+      expect(getMedia(container).source?.src).toBe('/api/video/1/playlist');
     });
-  });
-
-  it('disposes existing player from videojs.getPlayer before creating new one', async () => {
-    const existingPlayer = createMockPlayer();
-    videojsState.getPlayerResult = existingPlayer;
-    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
-
-    render(h(Video, { videoId: '1' }));
-
-    await waitFor(() => {
-      expect(existingPlayer.dispose).toHaveBeenCalled();
-    });
-  });
-
-  it('disposes player on unmount', async () => {
-    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
-
-    const { unmount } = render(h(Video, { videoId: '1' }));
-
-    await waitFor(() => {
-      expect(videojsState.players.length).toBe(1);
-    });
-
-    const player = videojsState.players[0];
-    act(() => {
-      unmount();
-    });
-
-    expect(player.dispose).toHaveBeenCalled();
   });
 
   it('clears video session on unmount', async () => {
@@ -210,19 +208,37 @@ describe('Video component', () => {
     expect(setVideoSessionMock).toHaveBeenCalledWith('1', null);
   });
 
+  it('does not reset or release a deferred loader after unmount', async () => {
+    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
+
+    const { container, unmount } = render(h(Video, { videoId: '1' }));
+
+    await waitFor(() => expect(getMedia(container).source).toBeDefined());
+    const media = getMedia(container);
+    const state = playerMocks.createHlsSessionLoader.mock.calls[0][0];
+    media.dispatchEvent(new Event('seeking'));
+    const release = vi.fn();
+    state.pendingLoader = { release };
+
+    unmount();
+    await waitFor(() => expect(clearVideoSessionMock).toHaveBeenCalledWith('1', 'sess-1'));
+    state.onDeferredLoad?.();
+    await Promise.resolve();
+
+    expect(resetVideoSessionMock).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
+  });
+
   it('starts video session on play event', async () => {
     addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
-    startVideoSessionMock.mockResolvedValue({ status: 200 });
 
-    render(h(Video, { videoId: '1' }));
+    const { container } = render(h(Video, { videoId: '1' }));
 
     await waitFor(() => {
-      expect(videojsState.players.length).toBe(1);
+      expect(getMedia(container).source).toBeDefined();
     });
 
-    const player = videojsState.players[0];
-    // Trigger play event
-    player._handlers['play']?.();
+    getMedia(container).dispatchEvent(new Event('play'));
 
     await waitFor(() => {
       expect(startVideoSessionMock).toHaveBeenCalledWith('1', 'sess-1');
@@ -231,7 +247,6 @@ describe('Video component', () => {
 
   it('notifies SW of video session via setVideoSession', async () => {
     addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
-    setVideoSessionMock.mockResolvedValue({});
 
     render(h(Video, { videoId: '1' }));
 
@@ -243,317 +258,210 @@ describe('Video component', () => {
   it('resets video session after seeking (with debounce)', async () => {
     vi.useFakeTimers();
     addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
-    resetVideoSessionMock.mockResolvedValue({ status: 200 });
 
-    try {
-      render(h(Video, { videoId: '1' }));
-
-      await vi.advanceTimersByTimeAsync(0);
-      const player = videojsState.players[0];
-
-      // Trigger seeking event
-      player._handlers['seeking']?.();
-
-      // Advance past the 300ms debounce
-      await vi.advanceTimersByTimeAsync(300);
-
-      expect(resetVideoSessionMock).toHaveBeenCalledWith('1', 'sess-1');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('recovers video session on online event when no session exists', async () => {
-    // First call fails (offline), so no session
-    addVideoSessionMock.mockRejectedValueOnce(new Error('Offline'));
-    // Second call succeeds (back online)
-    addVideoSessionMock.mockResolvedValueOnce({ json: { session: 'sess-recovered' } });
-    startVideoSessionMock.mockResolvedValue({ status: 200 });
-
-    render(h(Video, { videoId: '1' }));
-
-    await waitFor(() => {
-      const player = videojsState.players[0];
-      expect(player.src).toHaveBeenCalled();
-    });
-
-    // Simulate coming back online
-    window.dispatchEvent(new Event('online'));
-
-    await waitFor(() => {
-      expect(startVideoSessionMock).toHaveBeenCalledWith('1', 'sess-recovered');
-    });
-  });
-
-  it('reloads source on online recovery for native HLS (no vhs)', async () => {
-    // First call fails (offline), so no session
-    addVideoSessionMock.mockRejectedValueOnce(new Error('Offline'));
-    // Second call succeeds (back online)
-    addVideoSessionMock.mockResolvedValueOnce({ json: { session: 'sess-recovered' } });
-    startVideoSessionMock.mockResolvedValue({ status: 200 });
-
-    render(h(Video, { videoId: '1' }));
-
-    await waitFor(() => {
-      const player = videojsState.players[0];
-      expect(player.src).toHaveBeenCalledTimes(1);
-    });
-
-    const player = videojsState.players[0];
-    // Make tech return no vhs (native HLS)
-    player.tech = vi.fn(() => ({}));
-
-    // Simulate coming back online
-    window.dispatchEvent(new Event('online'));
-
-    await waitFor(() => {
-      expect(player.src).toHaveBeenCalledTimes(2);
-    });
-    expect(player.src).toHaveBeenLastCalledWith({
-      src: '/api/video/1/playlist?session=sess-recovered',
-      type: 'application/x-mpegURL',
-    });
-  });
-
-  it('patches vhs xhr on xhr-hooks-ready to add session to segment requests', async () => {
-    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
-
-    render(h(Video, { videoId: '1' }));
-
-    await waitFor(() => {
-      expect(videojsState.players.length).toBe(1);
-    });
-
-    const player = videojsState.players[0];
-    const originalXhr = vi.fn();
-    player._tech.vhs.xhr = originalXhr;
-
-    // Trigger xhr-hooks-ready
-    player._handlers['xhr-hooks-ready']?.();
-
-    // Now the patched xhr should be in place
-    const patchedXhr = player._tech.vhs.xhr;
-    expect(patchedXhr).not.toBe(originalXhr);
-
-    // Call the patched xhr with a segment URI
-    const callback = vi.fn();
-    patchedXhr({ uri: 'http://localhost/api/video/1/segment001.ts' }, callback);
-
-    expect(originalXhr).toHaveBeenCalled();
-    const calledOptions = originalXhr.mock.calls[0][0];
-    expect(calledOptions.uri).toContain('session=sess-1');
-  });
-
-  it('blocks segment requests during seeking', async () => {
-    vi.useFakeTimers();
-    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
-
-    try {
-      render(h(Video, { videoId: '1' }));
-
-      await vi.advanceTimersByTimeAsync(0);
-      const player = videojsState.players[0];
-
-      // Set up xhr hooks
-      const originalXhr = vi.fn();
-      player._tech.vhs.xhr = originalXhr;
-      player._handlers['xhr-hooks-ready']?.();
-
-      // Start seeking
-      player._handlers['seeking']?.();
-
-      // Now call xhr with a segment — should be blocked
-      const patchedXhr = player._tech.vhs.xhr;
-      const callback = vi.fn();
-      const result = patchedXhr({ uri: 'http://localhost/api/video/1/segment002.ts' }, callback);
-
-      // Should return a stub object (blocked), not call originalXhr
-      expect(originalXhr).not.toHaveBeenCalled();
-      expect(result).toHaveProperty('abort');
-      expect(result).toHaveProperty('addEventListener');
-
-      // After seek end (debounce), the blocked request should be replayed
-      await vi.advanceTimersByTimeAsync(300);
-      expect(originalXhr).toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('resets session immediately on seeking for native HLS (no vhs)', async () => {
-    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
-    resetVideoSessionMock.mockResolvedValue({ status: 200 });
-
-    render(h(Video, { videoId: '1' }));
-
-    await waitFor(() => {
-      expect(videojsState.players.length).toBe(1);
-    });
-
-    const player = videojsState.players[0];
-    // Make tech return no vhs (native HLS)
-    player.tech = vi.fn(() => ({}));
-
-    // Trigger seeking — should reset immediately
-    player._handlers['seeking']?.();
-
-    await waitFor(() => {
-      expect(resetVideoSessionMock).toHaveBeenCalledWith('1', 'sess-1');
-    });
-  });
-
-  it('uses Safari native HLS when IS_SAFARI is true', async () => {
-    videojsState.isSafari = true;
-    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
-
-    const videojs = (await import('video.js')).default;
-    render(h(Video, { videoId: '1' }));
-
-    await waitFor(() => {
-      expect(videojs).toHaveBeenCalled();
-    });
-
-    const options = videojs.mock.calls[0][1];
-    expect(options.html5.vhs.overrideNative).toBe(false);
-  });
-
-  it('uses VHS override when not Safari', async () => {
-    videojsState.isSafari = false;
-    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
-
-    const videojs = (await import('video.js')).default;
-    render(h(Video, { videoId: '1' }));
-
-    await waitFor(() => {
-      expect(videojs).toHaveBeenCalled();
-    });
-
-    const options = videojs.mock.calls[0][1];
-    expect(options.html5.vhs.overrideNative).toBe(true);
-  });
-
-  it('handles errors from startVideoSession gracefully', async () => {
-    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
-    startVideoSessionMock.mockRejectedValue(new Error('Server error'));
-
-    render(h(Video, { videoId: '1' }));
-
-    await waitFor(() => {
-      expect(videojsState.players.length).toBe(1);
-    });
-
-    const player = videojsState.players[0];
-    player._handlers['play']?.();
-
-    await waitFor(() => {
-      expect(console.error).toHaveBeenCalled();
-    });
-  });
-
-  it('handles errors from resetVideoSession gracefully', async () => {
-    vi.useFakeTimers();
-    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
-    resetVideoSessionMock.mockRejectedValue(new Error('Server error'));
-
-    try {
-      render(h(Video, { videoId: '1' }));
-
-      await vi.advanceTimersByTimeAsync(0);
-      const player = videojsState.players[0];
-      player._handlers['seeking']?.();
-
-      await vi.advanceTimersByTimeAsync(300);
-
-      await vi.advanceTimersByTimeAsync(0);
-      expect(console.error).toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('handles errors from clearVideoSession on unmount gracefully', async () => {
-    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
-    clearVideoSessionMock.mockRejectedValue(new Error('Server error'));
-
-    const { unmount } = render(h(Video, { videoId: '1' }));
-
-    await waitFor(() => {
-      expect(addVideoSessionMock).toHaveBeenCalled();
-    });
-
-    unmount();
-
-    await waitFor(() => {
-      expect(console.error).toHaveBeenCalled();
-    });
-  });
-
-  it('prevents context menu on video element', () => {
     const { container } = render(h(Video, { videoId: '1' }));
 
-    const videoEl = container.querySelector('video');
-    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
-    const preventDefaultSpy = vi.spyOn(event, 'preventDefault');
-    videoEl.dispatchEvent(event);
+    await vi.advanceTimersByTimeAsync(0);
+    const media = getMedia(container);
+    expect(media.source).toBeDefined();
 
-    expect(preventDefaultSpy).toHaveBeenCalled();
+    media.dispatchEvent(new Event('seeking'));
+    expect(resetVideoSessionMock).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(resetVideoSessionMock).toHaveBeenCalledWith('1', 'sess-1');
   });
 
-  it('disposes previous player when videoId changes (effect re-run)', async () => {
+  it('releases a deferred MSE segment load as soon as its session reset finishes', async () => {
+    vi.useFakeTimers();
     addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
 
-    const { rerender } = render(h(Video, { videoId: '1' }));
+    const { container } = render(h(Video, { videoId: '1' }));
 
-    await waitFor(() => {
-      expect(videojsState.players.length).toBe(1);
+    await vi.advanceTimersByTimeAsync(0);
+    const media = getMedia(container);
+    const state = playerMocks.createHlsSessionLoader.mock.calls[0][0];
+    media.dispatchEvent(new Event('seeking'));
+    expect(state.isSeeking).toBe(true);
+    expect(resetVideoSessionMock).not.toHaveBeenCalled();
+
+    let finishReset;
+    resetVideoSessionMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishReset = resolve;
+        })
+    );
+    const release = vi.fn(() => {
+      state.pendingLoader = null;
     });
+    state.pendingLoader = { release };
 
-    const firstPlayer = videojsState.players[0];
+    state.onDeferredLoad();
 
-    // Change videoId — effect re-runs, should dispose the old player
-    rerender(h(Video, { videoId: '2' }));
+    expect(resetVideoSessionMock).toHaveBeenCalledTimes(1);
+    expect(release).not.toHaveBeenCalled();
+    expect(state.isSeeking).toBe(true);
 
-    await waitFor(() => {
-      expect(firstPlayer.dispose).toHaveBeenCalled();
-    });
+    finishReset({ status: 200 });
+    await vi.advanceTimersByTimeAsync(0);
 
-    await waitFor(() => {
-      expect(videojsState.players.length).toBe(2);
-    });
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(state.isSeeking).toBe(false);
   });
 
-  it('renews expired session on play when session is older than 50s', async () => {
+  it('coalesces deferred loads during one reset and releases the latest loader', async () => {
+    vi.useFakeTimers();
+    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
+
+    const { container } = render(h(Video, { videoId: '1' }));
+
+    await vi.advanceTimersByTimeAsync(0);
+    const media = getMedia(container);
+    const state = playerMocks.createHlsSessionLoader.mock.calls[0][0];
+    media.dispatchEvent(new Event('seeking'));
+
+    let finishReset;
+    resetVideoSessionMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishReset = resolve;
+        })
+    );
+    const firstRelease = vi.fn();
+    const latestRelease = vi.fn(() => {
+      state.pendingLoader = null;
+    });
+    state.pendingLoader = { release: firstRelease };
+    state.onDeferredLoad();
+    state.pendingLoader = { release: latestRelease };
+    state.onDeferredLoad();
+
+    expect(resetVideoSessionMock).toHaveBeenCalledTimes(1);
+
+    finishReset({ status: 200 });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(firstRelease).not.toHaveBeenCalled();
+    expect(latestRelease).toHaveBeenCalledTimes(1);
+    expect(state.isSeeking).toBe(false);
+  });
+
+  it('waits for a deferred reset before the final seek reset', async () => {
+    vi.useFakeTimers();
+    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
+
+    const { container } = render(h(Video, { videoId: '1' }));
+
+    await vi.advanceTimersByTimeAsync(0);
+    const media = getMedia(container);
+    const state = playerMocks.createHlsSessionLoader.mock.calls[0][0];
+    media.dispatchEvent(new Event('seeking'));
+
+    let finishDeferredReset;
+    resetVideoSessionMock
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishDeferredReset = resolve;
+          })
+      )
+      .mockResolvedValue({ status: 200 });
+    const release = vi.fn(() => {
+      state.pendingLoader = null;
+    });
+    state.pendingLoader = { release };
+    state.onDeferredLoad();
+
+    await vi.advanceTimersByTimeAsync(300);
+    expect(resetVideoSessionMock).toHaveBeenCalledTimes(1);
+    expect(release).not.toHaveBeenCalled();
+
+    finishDeferredReset({ status: 200 });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(resetVideoSessionMock).toHaveBeenCalledTimes(2);
+    expect(state.isSeeking).toBe(false);
+  });
+
+  it('resets video session right away on the first seek of a burst on native HLS', async () => {
+    vi.useFakeTimers();
+    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
+
+    const { container } = render(h(Video, { videoId: '1' }));
+
+    await vi.advanceTimersByTimeAsync(0);
+    const media = getMedia(container);
+    expect(media.source).toBeDefined();
+    media.engineName = 'browser';
+
+    media.dispatchEvent(new Event('seeking'));
+
+    expect(resetVideoSessionMock).toHaveBeenCalledWith('1', 'sess-1');
+  });
+
+  it('debounces the reset during a native HLS seek burst', async () => {
+    vi.useFakeTimers();
+    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
+
+    const { container } = render(h(Video, { videoId: '1' }));
+
+    await vi.advanceTimersByTimeAsync(0);
+    const media = getMedia(container);
+    expect(media.source).toBeDefined();
+    media.engineName = 'browser';
+
+    // first seek of the burst: reset right away
+    media.dispatchEvent(new Event('seeking'));
+    expect(resetVideoSessionMock).toHaveBeenCalledTimes(1);
+
+    // further seeks inside the burst (a long-press rewind ticks every 50 ms):
+    // no more immediate resets
+    await vi.advanceTimersByTimeAsync(50);
+    media.dispatchEvent(new Event('seeking'));
+    await vi.advanceTimersByTimeAsync(50);
+    media.dispatchEvent(new Event('seeking'));
+    expect(resetVideoSessionMock).toHaveBeenCalledTimes(1);
+
+    // the burst settles: one debounced reset
+    await vi.advanceTimersByTimeAsync(300);
+    expect(resetVideoSessionMock).toHaveBeenCalledTimes(2);
+    expect(resetVideoSessionMock).toHaveBeenLastCalledWith('1', 'sess-1');
+
+    // a new burst after the settle gets its own immediate reset
+    media.dispatchEvent(new Event('seeking'));
+    expect(resetVideoSessionMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('renews the session on play after 50s', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
     addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-old' } });
 
-    try {
-      render(h(Video, { videoId: '1' }));
+    const { container } = render(h(Video, { videoId: '1' }));
 
-      await vi.advanceTimersByTimeAsync(0);
-      const player = videojsState.players[0];
+    await vi.advanceTimersByTimeAsync(0);
+    const media = getMedia(container);
 
-      // First play: starts session
-      player._handlers['play']?.();
-      await vi.advanceTimersByTimeAsync(0);
+    // First play: starts the session
+    media.dispatchEvent(new Event('play'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(startVideoSessionMock).toHaveBeenCalledWith('1', 'sess-old');
 
-      expect(startVideoSessionMock).toHaveBeenCalledWith('1', 'sess-old');
+    // Advance time past the 50s renewal threshold
+    vi.setSystemTime(60000);
 
-      // Advance time past the 50s renewal threshold
-      vi.setSystemTime(60000);
+    // Second play: should renew the expired session
+    addVideoSessionMock.mockResolvedValueOnce({ json: { session: 'sess-new' } });
+    media.dispatchEvent(new Event('play'));
+    await vi.advanceTimersByTimeAsync(0);
 
-      // Second play: should renew the expired session
-      addVideoSessionMock.mockResolvedValueOnce({ json: { session: 'sess-new' } });
-      player._handlers['play']?.();
-      await vi.advanceTimersByTimeAsync(0);
-
-      // Should have called addVideoSession again for renewal
-      expect(addVideoSessionMock).toHaveBeenCalledTimes(2);
-      expect(addVideoSessionMock).toHaveBeenLastCalledWith('1');
-      expect(startVideoSessionMock).toHaveBeenCalledWith('1', 'sess-new');
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(addVideoSessionMock).toHaveBeenCalledTimes(2);
+    expect(startVideoSessionMock).toHaveBeenCalledWith('1', 'sess-new');
+    // the loader state carries the renewed session
+    expect(playerMocks.createHlsSessionLoader.mock.calls[0][0].session).toBe('sess-new');
   });
 
   it('does not renew session on play when session is fresh (< 50s)', async () => {
@@ -561,44 +469,33 @@ describe('Video component', () => {
     vi.setSystemTime(0);
     addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-1' } });
 
-    try {
-      render(h(Video, { videoId: '1' }));
+    const { container } = render(h(Video, { videoId: '1' }));
 
-      await vi.advanceTimersByTimeAsync(0);
-      const player = videojsState.players[0];
+    await vi.advanceTimersByTimeAsync(0);
+    const media = getMedia(container);
 
-      // First play: starts session
-      player._handlers['play']?.();
-      await vi.advanceTimersByTimeAsync(0);
+    media.dispatchEvent(new Event('play'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(startVideoSessionMock).toHaveBeenCalledTimes(1);
 
-      expect(startVideoSessionMock).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(10000);
 
-      // Advance time by 10s (less than 50s threshold)
-      vi.setSystemTime(10000);
+    media.dispatchEvent(new Event('play'));
+    await vi.advanceTimersByTimeAsync(0);
 
-      // Second play: should NOT renew
-      player._handlers['play']?.();
-      await vi.advanceTimersByTimeAsync(0);
-
-      expect(addVideoSessionMock).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(addVideoSessionMock).toHaveBeenCalledTimes(1);
   });
 
   it('does not renew session when there is no session', async () => {
     addVideoSessionMock.mockResolvedValue({ json: null });
 
-    render(h(Video, { videoId: '1' }));
+    const { container } = render(h(Video, { videoId: '1' }));
 
     await waitFor(() => {
-      expect(videojsState.players.length).toBe(1);
+      expect(getMedia(container).source).toBeDefined();
     });
 
-    const player = videojsState.players[0];
-
-    // Trigger play — should not attempt renewal since no session exists
-    player._handlers['play']?.();
+    getMedia(container).dispatchEvent(new Event('play'));
 
     await waitFor(() => {
       expect(startVideoSessionMock).not.toHaveBeenCalled();
@@ -608,33 +505,24 @@ describe('Video component', () => {
   it('handles renewal when addVideoSession returns null session', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
-    // Initial session
     addVideoSessionMock.mockResolvedValueOnce({ json: { session: 'sess-old' } });
 
-    try {
-      render(h(Video, { videoId: '1' }));
+    const { container } = render(h(Video, { videoId: '1' }));
 
-      await vi.advanceTimersByTimeAsync(0);
-      const player = videojsState.players[0];
+    await vi.advanceTimersByTimeAsync(0);
+    const media = getMedia(container);
 
-      // First play
-      player._handlers['play']?.();
-      await vi.advanceTimersByTimeAsync(0);
+    media.dispatchEvent(new Event('play'));
+    await vi.advanceTimersByTimeAsync(0);
 
-      // Advance past renewal threshold
-      vi.setSystemTime(60000);
+    vi.setSystemTime(60000);
 
-      // Renewal returns null session
-      addVideoSessionMock.mockResolvedValueOnce({ json: null });
-      player._handlers['play']?.();
-      await vi.advanceTimersByTimeAsync(0);
+    addVideoSessionMock.mockResolvedValueOnce({ json: null });
+    media.dispatchEvent(new Event('play'));
+    await vi.advanceTimersByTimeAsync(0);
 
-      // Should not call startVideoSession with null
-      const startCalls = startVideoSessionMock.mock.calls.filter((c) => c[1] === null);
-      expect(startCalls).toHaveLength(0);
-    } finally {
-      vi.useRealTimers();
-    }
+    const startCalls = startVideoSessionMock.mock.calls.filter((c) => c[1] === null);
+    expect(startCalls).toHaveLength(0);
   });
 
   it('handles errors from addVideoSession during renewal gracefully', async () => {
@@ -642,25 +530,128 @@ describe('Video component', () => {
     vi.setSystemTime(0);
     addVideoSessionMock.mockResolvedValueOnce({ json: { session: 'sess-old' } });
 
-    try {
-      render(h(Video, { videoId: '1' }));
+    const { container } = render(h(Video, { videoId: '1' }));
 
-      await vi.advanceTimersByTimeAsync(0);
-      const player = videojsState.players[0];
+    await vi.advanceTimersByTimeAsync(0);
+    const media = getMedia(container);
 
-      player._handlers['play']?.();
-      await vi.advanceTimersByTimeAsync(0);
+    media.dispatchEvent(new Event('play'));
+    await vi.advanceTimersByTimeAsync(0);
 
-      vi.setSystemTime(60000);
+    vi.setSystemTime(60000);
 
-      // Renewal fails
-      addVideoSessionMock.mockRejectedValueOnce(new Error('Network error'));
-      player._handlers['play']?.();
-      await vi.advanceTimersByTimeAsync(0);
+    addVideoSessionMock.mockRejectedValueOnce(new Error('Network error'));
+    media.dispatchEvent(new Event('play'));
+    await vi.advanceTimersByTimeAsync(0);
 
-      expect(console.error).toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(console.error).toHaveBeenCalled();
+  });
+
+  it('creates and starts a session when back online, without reloading the source on MSE', async () => {
+    addVideoSessionMock.mockResolvedValueOnce({ json: null });
+
+    const { container } = render(h(Video, { videoId: '1' }));
+
+    await waitFor(() => {
+      expect(getMedia(container).source?.src).toBe('/api/video/1/playlist');
+    });
+
+    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-new' } });
+    window.dispatchEvent(new Event('online'));
+
+    await waitFor(() => {
+      expect(startVideoSessionMock).toHaveBeenCalledWith('1', 'sess-new');
+    });
+    // the loader attaches the session to segment requests: no source reload
+    expect(getMedia(container).src).toBeUndefined();
+  });
+
+  it('reloads the playlist when back online on native HLS', async () => {
+    addVideoSessionMock.mockResolvedValueOnce({ json: null });
+
+    const { container } = render(h(Video, { videoId: '1' }));
+
+    await waitFor(() => {
+      expect(getMedia(container).source?.src).toBe('/api/video/1/playlist');
+    });
+
+    const media = getMedia(container);
+    media.engineName = 'browser';
+
+    addVideoSessionMock.mockResolvedValue({ json: { session: 'sess-new' } });
+    window.dispatchEvent(new Event('online'));
+
+    await waitFor(() => {
+      expect(media.src).toBe('/api/video/1/playlist?session=sess-new');
+    });
+    expect(startVideoSessionMock).toHaveBeenCalledWith('1', 'sess-new');
+  });
+
+  it('updates the playlist when the initial session arrives after the 3s timeout', async () => {
+    vi.useFakeTimers();
+    let resolveAdd;
+    const pendingAdd = new Promise((resolve) => {
+      resolveAdd = resolve;
+    });
+    addVideoSessionMock.mockReturnValue(pendingAdd);
+
+    const { container } = render(h(Video, { videoId: '1' }));
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(3000);
+
+    const media = getMedia(container);
+    expect(media.source.src).toBe('/api/video/1/playlist');
+
+    resolveAdd({ json: { session: 'sess-late' } });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(media.src).toBe('/api/video/1/playlist?session=sess-late');
+  });
+
+  it('deduplicates session creation across mount, play, and online recovery', async () => {
+    vi.useFakeTimers();
+    let resolveAdd;
+    const pendingAdd = new Promise((resolve) => {
+      resolveAdd = resolve;
+    });
+    addVideoSessionMock.mockReturnValue(pendingAdd);
+
+    const { container } = render(h(Video, { videoId: '1' }));
+    await vi.advanceTimersByTimeAsync(0);
+
+    const media = getMedia(container);
+    media.dispatchEvent(new Event('play'));
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+
+    resolveAdd({ json: { session: 'sess-shared' } });
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(addVideoSessionMock).toHaveBeenCalledTimes(1);
+    expect(startVideoSessionMock).toHaveBeenCalledTimes(1);
+    expect(startVideoSessionMock).toHaveBeenCalledWith('1', 'sess-shared');
+  });
+
+  it('clears a session that arrives after unmount without publishing it', async () => {
+    vi.useFakeTimers();
+    let resolveAdd;
+    const pendingAdd = new Promise((resolve) => {
+      resolveAdd = resolve;
+    });
+    addVideoSessionMock.mockReturnValue(pendingAdd);
+
+    const { unmount } = render(h(Video, { videoId: '1' }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(addVideoSessionMock).toHaveBeenCalledTimes(1);
+
+    act(() => unmount());
+    expect(setVideoSessionMock).toHaveBeenCalledWith('1', null);
+
+    resolveAdd({ json: { session: 'sess-late' } });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(clearVideoSessionMock).toHaveBeenCalledWith('1', 'sess-late');
+    expect(setVideoSessionMock).not.toHaveBeenCalledWith('1', 'sess-late');
+    expect(setVideoSessionMock).toHaveBeenCalledWith('1', null);
   });
 });
